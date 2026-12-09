@@ -56,13 +56,20 @@ export class AuthService {
     return this.issueTokens(userId, email, user.role, res);
   }
 
+  private getCookieOptions() {
+    const isProd =
+      process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+    return {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: 'lax' as const,
+      path: '/',
+    };
+  }
+
   async logout(userId: string, res: Response): Promise<void> {
     await this.userService.updateRefreshTokenHash(userId, null);
-    res.clearCookie('refreshToken', {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
-    });
+    res.clearCookie('refreshToken', this.getCookieOptions());
   }
 
   private async issueTokens(
@@ -73,12 +80,10 @@ export class AuthService {
   ): Promise<{ accessToken: string }> {
     const payload = { sub: userId, email, role };
 
-    const accessExpiresIn = this.configService.getOrThrow<string>(
-      'JWT_ACCESS_EXPIRES_IN',
-    );
-    const refreshExpiresIn = this.configService.getOrThrow<string>(
-      'JWT_REFRESH_EXPIRES_IN',
-    );
+    const accessExpiresIn =
+      this.configService.get<string>('JWT_ACCESS_EXPIRES_IN') ?? '15m';
+    const refreshExpiresIn =
+      this.configService.get<string>('JWT_REFRESH_EXPIRES_IN') ?? '7d';
 
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(payload, {
@@ -95,9 +100,7 @@ export class AuthService {
     await this.userService.updateRefreshTokenHash(userId, refreshTokenHash);
 
     res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
+      ...this.getCookieOptions(),
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days in ms
     });
 

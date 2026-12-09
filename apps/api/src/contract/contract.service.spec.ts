@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ContractService } from './contract.service';
-import { getRepositoryToken } from '@nestjs/typeorm';
+import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import { Contract } from './entities/contract.entity';
 import { Tenant } from '../tenant/entities/tenant.entity';
 import { Department } from '../department/entities/department.entity';
@@ -14,6 +14,8 @@ describe('ContractService', () => {
     find: jest.fn(),
     findOne: jest.fn(),
     remove: jest.fn(),
+    merge: jest.fn(),
+    count: jest.fn(),
   };
 
   const mockTenantRepository = {
@@ -23,6 +25,23 @@ describe('ContractService', () => {
   const mockDepartmentRepository = {
     findOne: jest.fn(),
     save: jest.fn(),
+  };
+
+  const mockDataSource = {
+    transaction: jest.fn(
+      (
+        cb: (manager: {
+          getRepository: (entity: unknown) => unknown;
+        }) => unknown,
+      ) =>
+        cb({
+          getRepository: (entity: unknown) => {
+            if (entity === Contract) return mockContractRepository;
+            if (entity === Department) return mockDepartmentRepository;
+            return {};
+          },
+        }),
+    ),
   };
 
   const mockContract = {
@@ -48,6 +67,10 @@ describe('ContractService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ContractService,
+        {
+          provide: getDataSourceToken(),
+          useValue: mockDataSource,
+        },
         {
           provide: getRepositoryToken(Contract),
           useValue: mockContractRepository,

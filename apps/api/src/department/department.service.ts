@@ -2,13 +2,15 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { Department } from './entities/department.entity';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { UpdateDepartmentDto } from './dto/update-department.dto';
 import { Property } from '../property/entities/property.entity';
+import { Contract } from '../contract/entities/contract.entity';
 
 import {
   DepartmentMeter,
@@ -16,18 +18,49 @@ import {
 } from '../department-meter/entities/department-meter.entity';
 import { MeterReading } from '../meter-reading/entities/meter-reading.entity';
 
+export interface FindDepartmentsFilter {
+  propertyId?: string;
+  isAvailable?: boolean;
+  search?: string;
+}
+
 @Injectable()
 export class DepartmentService {
   constructor(
+    @InjectDataSource()
+    private readonly dataSource: DataSource,
     @InjectRepository(Department)
     private readonly departmentRepository: Repository<Department>,
     @InjectRepository(Property)
     private readonly propertyRepository: Repository<Property>,
-    @InjectRepository(DepartmentMeter)
-    private readonly departmentMeterRepository: Repository<DepartmentMeter>,
-    @InjectRepository(MeterReading)
-    private readonly meterReadingRepository: Repository<MeterReading>,
+    @InjectRepository(Contract)
+    private readonly contractRepository: Repository<Contract>,
   ) {}
+
+  private async ensureUniqueNameInProperty(
+    propertyId: string,
+    name: string,
+    excludeDepartmentId?: string,
+  ): Promise<void> {
+    const normalized = name.trim().toLowerCase();
+    const qb = this.departmentRepository
+      .createQueryBuilder('department')
+      .where('department.propertyId = :propertyId', { propertyId })
+      .andWhere('LOWER(TRIM(department.name)) = :normalized', { normalized });
+
+    if (excludeDepartmentId) {
+      qb.andWhere('department.id != :excludeDepartmentId', {
+        excludeDepartmentId,
+      });
+    }
+
+    const existing = await qb.getOne();
+    if (existing) {
+      throw new ConflictException(
+        `A department named "${name.trim()}" already exists in this property`,
+      );
+    }
+  }
 
   async create(createDepartmentDto: CreateDepartmentDto): Promise<Department> {
     const property = await this.propertyRepository.findOne({
@@ -39,11 +72,8 @@ export class DepartmentService {
       );
     }
 
-    const department = this.departmentRepository.create({
-      ...createDepartmentDto,
-      property: property,
-    });
-    const savedDepartment = await this.departmentRepository.save(department);
+    const trimmedName = createDepartmentDto.name.trim();
+    await this.ensureUniqueNameInProperty(property.id, trimmedName);
 
     const resolveReadingDate = (
       providedDate: string | undefined,
@@ -79,57 +109,98 @@ export class DepartmentService {
       return { month: date.getMonth() + 1, year: date.getFullYear() };
     };
 
-    // Initial water reading (required)
-    const waterMeter = this.departmentMeterRepository.create({
-      meterType: MeterType.WATER,
-      department: savedDepartment,
-    });
-    const savedWaterMeter =
-      await this.departmentMeterRepository.save(waterMeter);
-
+    // Validate dates before starting the transaction
     const waterDate = resolveReadingDate(
       createDepartmentDto.initialWaterReadingDate,
       'water',
     );
-    const { month: wm, year: wy } = resolveBillingPeriod(waterDate);
-    await this.meterReadingRepository.save(
-      this.meterReadingRepository.create({
-        reading: createDepartmentDto.initialWaterReading,
-        date: waterDate,
-        departmentMeter: savedWaterMeter,
-        billingMonth: wm,
-        billingYear: wy,
-      }),
-    );
-
-    // Initial electricity reading (required)
-    const lightMeter = this.departmentMeterRepository.create({
-      meterType: MeterType.LIGHT,
-      department: savedDepartment,
-    });
-    const savedLightMeter =
-      await this.departmentMeterRepository.save(lightMeter);
-
     const lightDate = resolveReadingDate(
       createDepartmentDto.initialElectricityReadingDate,
       'electricity',
     );
+    const { month: wm, year: wy } = resolveBillingPeriod(waterDate);
     const { month: lm, year: ly } = resolveBillingPeriod(lightDate);
-    await this.meterReadingRepository.save(
-      this.meterReadingRepository.create({
-        reading: createDepartmentDto.initialElectricityReading,
-        date: lightDate,
-        departmentMeter: savedLightMeter,
-        billingMonth: lm,
-        billingYear: ly,
-      }),
-    );
 
-    return savedDepartment;
+    return this.dataSource.transaction(async (manager) => {
+      const departmentRepo = manager.getRepository(Department);
+      const meterRepo = manager.getRepository(DepartmentMeter);
+      const readingRepo = manager.getRepository(MeterReading);
+
+      const department = departmentRepo.create({
+        name: trimmedName,
+        floor: createDepartmentDto.floor,
+        numberOfRooms: createDepartmentDto.numberOfRooms,
+        propertyId: property.id,
+        property,
+      });
+      const savedDepartment = await departmentRepo.save(department);
+
+      const savedWaterMeter = await meterRepo.save(
+        meterRepo.create({
+          meterType: MeterType.WATER,
+          department: savedDepartment,
+        }),
+      );
+      await readingRepo.save(
+        readingRepo.create({
+          reading: createDepartmentDto.initialWaterReading,
+          date: waterDate,
+          departmentMeter: savedWaterMeter,
+          billingMonth: wm,
+          billingYear: wy,
+        }),
+      );
+
+      const savedLightMeter = await meterRepo.save(
+        meterRepo.create({
+          meterType: MeterType.LIGHT,
+          department: savedDepartment,
+        }),
+      );
+      await readingRepo.save(
+        readingRepo.create({
+          reading: createDepartmentDto.initialElectricityReading,
+          date: lightDate,
+          departmentMeter: savedLightMeter,
+          billingMonth: lm,
+          billingYear: ly,
+        }),
+      );
+
+      return savedDepartment;
+    });
   }
 
-  async findAll(): Promise<Department[]> {
-    return this.departmentRepository.find({ relations: ['property'] });
+  async findAll(filters?: FindDepartmentsFilter): Promise<Department[]> {
+    const qb = this.departmentRepository
+      .createQueryBuilder('department')
+      .leftJoinAndSelect('department.property', 'property');
+
+    if (filters?.propertyId) {
+      qb.andWhere('department.propertyId = :propertyId', {
+        propertyId: filters.propertyId,
+      });
+    }
+
+    if (filters?.isAvailable !== undefined) {
+      qb.andWhere('department.isAvailable = :isAvailable', {
+        isAvailable: filters.isAvailable,
+      });
+    }
+
+    if (filters?.search?.trim()) {
+      const term = `%${filters.search.trim().toLowerCase()}%`;
+      qb.andWhere(
+        '(LOWER(department.name) LIKE :term OR LOWER(property.name) LIKE :term)',
+        { term },
+      );
+    }
+
+    return qb
+      .orderBy('property.name', 'ASC')
+      .addOrderBy('department.floor', 'ASC')
+      .addOrderBy('department.name', 'ASC')
+      .getMany();
   }
 
   async findOne(id: string): Promise<Department> {
@@ -149,6 +220,13 @@ export class DepartmentService {
   ): Promise<Department> {
     const department = await this.findOne(id);
 
+    const targetPropertyId =
+      updateDepartmentDto.propertyId ?? department.propertyId;
+    const targetName =
+      updateDepartmentDto.name !== undefined
+        ? updateDepartmentDto.name.trim()
+        : department.name;
+
     if (updateDepartmentDto.propertyId) {
       const property = await this.propertyRepository.findOne({
         where: { id: updateDepartmentDto.propertyId },
@@ -159,14 +237,33 @@ export class DepartmentService {
         );
       }
       department.property = property;
+      department.propertyId = property.id;
     }
 
-    this.departmentRepository.merge(department, updateDepartmentDto);
+    if (
+      updateDepartmentDto.name !== undefined ||
+      updateDepartmentDto.propertyId !== undefined
+    ) {
+      await this.ensureUniqueNameInProperty(targetPropertyId, targetName, id);
+    }
+
+    this.departmentRepository.merge(department, {
+      ...updateDepartmentDto,
+      ...(updateDepartmentDto.name !== undefined ? { name: targetName } : {}),
+    });
     return this.departmentRepository.save(department);
   }
 
   async remove(id: string): Promise<void> {
     const department = await this.findOne(id);
+    const contractCount = await this.contractRepository.count({
+      where: { departmentId: id },
+    });
+    if (contractCount > 0) {
+      throw new ConflictException(
+        `Cannot delete department "${department.name}" because it has ${contractCount} associated contract(s).`,
+      );
+    }
     await this.departmentRepository.remove(department);
   }
 }

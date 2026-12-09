@@ -1,4 +1,6 @@
-const API_BASE = 'http://localhost:3001';
+export const API_BASE =
+  (import.meta.env.VITE_API_BASE as string | undefined) ||
+  'http://localhost:3001';
 
 let _accessToken: string | null = null;
 let _onRefresh: (() => Promise<string | null>) | null = null;
@@ -19,32 +21,35 @@ export async function apiFetch<T>(
   path: string,
   options?: RequestInit,
 ): Promise<T> {
-  const authHeader = _accessToken
-    ? { Authorization: `Bearer ${_accessToken}` }
-    : {};
+  const buildHeaders = (token: string | null): Record<string, string> => {
+    const base: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (options?.headers) {
+      const incoming = new Headers(options.headers);
+      incoming.forEach((value, key) => {
+        base[key] = value;
+      });
+    }
+    if (token) {
+      base.Authorization = `Bearer ${token}`;
+    }
+    return base;
+  };
 
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: 'include',
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
-      ...authHeader,
-    },
+    headers: buildHeaders(_accessToken),
   });
 
   if (res.status === 401 && _onRefresh) {
     const newToken = await _onRefresh();
     if (newToken) {
-      const retryAuth = { Authorization: `Bearer ${newToken}` };
       const retry = await fetch(`${API_BASE}${path}`, {
         credentials: 'include',
         ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          ...options?.headers,
-          ...retryAuth,
-        },
+        headers: buildHeaders(newToken),
       });
       if (!retry.ok) {
         const body = await retry.text();

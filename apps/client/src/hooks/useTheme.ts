@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 
-type Theme = 'light' | 'dark';
+export type Theme = 'light' | 'dark';
 
 const STORAGE_KEY = 'theme';
+const listeners = new Set<(theme: Theme) => void>();
 
 function getSystemTheme(): Theme {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -20,20 +21,27 @@ function applyTheme(theme: Theme) {
   document.documentElement.classList.toggle('dark', theme === 'dark');
 }
 
+function notify(theme: Theme) {
+  applyTheme(theme);
+  listeners.forEach((fn) => fn(theme));
+}
+
 export function useTheme() {
   const [theme, setThemeState] = useState<Theme>(getInitialTheme);
 
   useEffect(() => {
     applyTheme(theme);
+    listeners.add(setThemeState);
+    return () => {
+      listeners.delete(setThemeState);
+    };
   }, [theme]);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const handler = () => {
       if (!localStorage.getItem(STORAGE_KEY)) {
-        const sys = getSystemTheme();
-        setThemeState(sys);
-        applyTheme(sys);
+        notify(getSystemTheme());
       }
     };
     mq.addEventListener('change', handler);
@@ -42,7 +50,7 @@ export function useTheme() {
 
   const setTheme = useCallback((t: Theme) => {
     localStorage.setItem(STORAGE_KEY, t);
-    setThemeState(t);
+    notify(t);
   }, []);
 
   const toggle = useCallback(() => {

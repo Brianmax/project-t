@@ -4,9 +4,9 @@ import {
   useState,
   useEffect,
   useCallback,
-  ReactNode,
+  type ReactNode,
 } from 'react';
-import { setAccessToken, setRefreshCallback } from '../lib/api';
+import { API_BASE, setAccessToken, setRefreshCallback } from '../lib/api';
 
 interface AuthUser {
   sub: string;
@@ -29,8 +29,6 @@ function decodeJwtPayload(token: string): AuthUser {
   const base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
   return JSON.parse(atob(base64)) as AuthUser;
 }
-
-const API_BASE = 'http://localhost:3001';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);

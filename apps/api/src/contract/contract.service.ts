@@ -3,9 +3,9 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Contract } from './entities/contract.entity';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Not, Repository } from 'typeorm';
+import { Contract, ContractStatus } from './entities/contract.entity';
 import { CreateContractDto } from './dto/create-contract.dto';
 import { UpdateContractDto } from './dto/update-contract.dto';
 import { Tenant } from '../tenant/entities/tenant.entity';
@@ -14,6 +14,8 @@ import { Department } from '../department/entities/department.entity';
 @Injectable()
 export class ContractService {
   constructor(
+    @InjectDataSource()
+    private readonly dataSource: DataSource,
     @InjectRepository(Contract)
     private readonly contractRepository: Repository<Contract>,
     @InjectRepository(Tenant)
@@ -22,7 +24,26 @@ export class ContractService {
     private readonly departmentRepository: Repository<Department>,
   ) {}
 
+  private validateDateRange(startDate: Date | string, endDate: Date | string) {
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    if (
+      !Number.isNaN(start.getTime()) &&
+      !Number.isNaN(end.getTime()) &&
+      start > end
+    ) {
+      throw new BadRequestException(
+        'Contract startDate must be before or equal to endDate.',
+      );
+    }
+  }
+
   async create(createContractDto: CreateContractDto): Promise<Contract> {
+    this.validateDateRange(
+      createContractDto.startDate,
+      createContractDto.endDate,
+    );
+
     const tenant = await this.tenantRepository.findOne({
       where: { id: createContractDto.tenantId },
     });
@@ -48,17 +69,21 @@ export class ContractService {
       );
     }
 
-    const contract = this.contractRepository.create({
-      ...createContractDto,
-      tenant: tenant,
-      department: department,
+    return this.dataSource.transaction(async (manager) => {
+      const deptRepo = manager.getRepository(Department);
+      const contractRepo = manager.getRepository(Contract);
+
+      const contract = contractRepo.create({
+        ...createContractDto,
+        tenant,
+        department,
+      });
+
+      department.isAvailable = false;
+      await deptRepo.save(department);
+
+      return contractRepo.save(contract);
     });
-
-    // Mark department as unavailable
-    department.isAvailable = false;
-    await this.departmentRepository.save(department);
-
-    return this.contractRepository.save(contract);
   }
 
   async findAll(tenantId?: string, departmentId?: string): Promise<Contract[]> {
@@ -88,6 +113,10 @@ export class ContractService {
   ): Promise<Contract> {
     const contract = await this.findOne(id);
 
+    const nextStart = updateContractDto.startDate ?? contract.startDate;
+    const nextEnd = updateContractDto.endDate ?? contract.endDate;
+    this.validateDateRange(nextStart, nextEnd);
+
     if (updateContractDto.tenantId) {
       const tenant = await this.tenantRepository.findOne({
         where: { id: updateContractDto.tenantId },
@@ -100,16 +129,55 @@ export class ContractService {
       contract.tenant = tenant;
     }
 
-    if (updateContractDto.departmentId) {
-      const department = await this.departmentRepository.findOne({
+    const isMovingDepartment =
+      updateContractDto.departmentId !== undefined &&
+      updateContractDto.departmentId !== contract.departmentId;
+
+    if (isMovingDepartment && updateContractDto.departmentId) {
+      const previousDepartment = contract.department;
+      const newDepartment = await this.departmentRepository.findOne({
         where: { id: updateContractDto.departmentId },
       });
-      if (!department) {
+      if (!newDepartment) {
         throw new BadRequestException(
           `Department with ID "${updateContractDto.departmentId}" not found`,
         );
       }
-      contract.department = department;
+
+      const isActive = contract.status === ContractStatus.ACTIVE;
+      if (isActive && !newDepartment.isAvailable) {
+        throw new BadRequestException(
+          `Department "${newDepartment.name}" is not available for rent.`,
+        );
+      }
+
+      return this.dataSource.transaction(async (manager) => {
+        const deptRepo = manager.getRepository(Department);
+        const contractRepo = manager.getRepository(Contract);
+
+        if (isActive) {
+          if (previousDepartment) {
+            const otherActive = await contractRepo.count({
+              where: {
+                id: Not(contract.id),
+                departmentId: previousDepartment.id,
+                status: ContractStatus.ACTIVE,
+              },
+            });
+            if (otherActive === 0) {
+              previousDepartment.isAvailable = true;
+              await deptRepo.save(previousDepartment);
+            }
+          }
+          newDepartment.isAvailable = false;
+          await deptRepo.save(newDepartment);
+        }
+
+        contract.department = newDepartment;
+        contract.departmentId = newDepartment.id;
+        contractRepo.merge(contract, updateContractDto);
+        return contractRepo.save(contract);
+      });
     }
 
     this.contractRepository.merge(contract, updateContractDto);
@@ -119,12 +187,24 @@ export class ContractService {
   async remove(id: string): Promise<void> {
     const contract = await this.findOne(id);
 
-    // Mark department as available again
-    if (contract.department) {
-      contract.department.isAvailable = true;
-      await this.departmentRepository.save(contract.department);
-    }
+    await this.dataSource.transaction(async (manager) => {
+      const deptRepo = manager.getRepository(Department);
+      const contractRepo = manager.getRepository(Contract);
 
-    await this.contractRepository.remove(contract);
+      await contractRepo.remove(contract);
+
+      if (contract.department) {
+        const remainingActive = await contractRepo.count({
+          where: {
+            departmentId: contract.department.id,
+            status: ContractStatus.ACTIVE,
+          },
+        });
+        if (remainingActive === 0 && !contract.department.isAvailable) {
+          contract.department.isAvailable = true;
+          await deptRepo.save(contract.department);
+        }
+      }
+    });
   }
 }

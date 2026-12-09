@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
   FileText,
   Calendar,
@@ -6,6 +7,10 @@ import {
   Receipt,
   Scale,
   Pencil,
+  DoorOpen,
+  Building2,
+  ArrowUpRight,
+  Search,
 } from 'lucide-react';
 import { apiFetch, apiPatch, apiPost } from '../lib/api';
 import PageHeader from '../components/PageHeader';
@@ -28,6 +33,7 @@ interface Property {
 interface Department {
   id: string;
   name: string;
+  isAvailable?: boolean;
   property?: Property;
 }
 interface Contract {
@@ -37,9 +43,21 @@ interface Contract {
   rentAmount: number | string;
   advancePayment: number | string;
   guaranteeDeposit: number | string;
+  status?: 'active' | 'terminated';
   tenant: Tenant;
   department: Department;
   balance?: number;
+}
+
+type ContractFilter = 'all' | 'active' | 'expired' | 'terminated';
+
+function getContractState(
+  c: Contract,
+  today: string,
+): 'active' | 'expired' | 'terminated' {
+  if (c.status === 'terminated') return 'terminated';
+  if (c.endDate.slice(0, 10) < today) return 'expired';
+  return 'active';
 }
 interface LedgerSnapshot {
   balance: number;
@@ -75,6 +93,8 @@ export default function Contracts() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<ContractFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [startDate, setStartDate] = useState('');
@@ -157,6 +177,11 @@ export default function Contracts() {
         departmentId: departmentId,
       });
       setContracts((prev) => [...prev, added]);
+      setDepartments((prev) =>
+        prev.map((d) =>
+          d.id === departmentId ? { ...d, isAvailable: false } : d,
+        ),
+      );
       setModalOpen(false);
       setStartDate('');
       setEndDate('');
@@ -249,6 +274,72 @@ export default function Contracts() {
   const formatMoney = (amount: number | string) =>
     Number(amount || 0).toFixed(2);
 
+  const today = new Date().toISOString().slice(0, 10);
+
+  const counts = useMemo(() => {
+    let active = 0;
+    let expired = 0;
+    let terminated = 0;
+    for (const c of contracts) {
+      const st = getContractState(c, today);
+      if (st === 'active') active++;
+      else if (st === 'expired') expired++;
+      else terminated++;
+    }
+    return { active, expired, terminated };
+  }, [contracts, today]);
+
+  const filteredContracts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const order: Record<'active' | 'expired' | 'terminated', number> = {
+      active: 0,
+      expired: 1,
+      terminated: 2,
+    };
+    return contracts
+      .filter((c) => {
+        const st = getContractState(c, today);
+        if (statusFilter !== 'all' && st !== statusFilter) return false;
+        if (q) {
+          const haystack = [
+            c.tenant?.name,
+            c.department?.name,
+            c.department?.property?.name,
+            c.id,
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          order[getContractState(a, today)] -
+            order[getContractState(b, today)] ||
+          b.startDate.localeCompare(a.startDate),
+      );
+  }, [contracts, statusFilter, searchQuery, today]);
+
+  const statusMeta: Record<
+    'active' | 'expired' | 'terminated',
+    { label: string; cls: string }
+  > = {
+    active: {
+      label: 'Activo',
+      cls: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-200/70 dark:ring-emerald-700/40',
+    },
+    expired: {
+      label: 'Vencido',
+      cls: 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 ring-1 ring-amber-200/70 dark:ring-amber-700/40',
+    },
+    terminated: {
+      label: 'Terminado',
+      cls: 'bg-surface-raised text-on-surface-muted ring-1 ring-border',
+    },
+  };
+
   if (loading) return <PageSkeleton />;
 
   return (
@@ -256,10 +347,54 @@ export default function Contracts() {
       <PageHeader
         icon={FileText}
         title="Contratos"
-        subtitle={`${contracts.length} contratos activos`}
+        subtitle={`${counts.active} activos · ${counts.expired} vencidos · ${counts.terminated} terminados`}
         onAdd={() => setModalOpen(true)}
         addLabel="Nuevo Contrato"
       />
+
+      {contracts.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+          <div className="flex gap-1 bg-surface-raised/80 p-1 rounded-xl w-fit overflow-x-auto">
+            {(
+              [
+                { key: 'all', label: `Todos (${contracts.length})` },
+                { key: 'active', label: `Activos (${counts.active})` },
+                { key: 'expired', label: `Vencidos (${counts.expired})` },
+                {
+                  key: 'terminated',
+                  label: `Terminados (${counts.terminated})`,
+                },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setStatusFilter(tab.key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 whitespace-nowrap ${
+                  statusFilter === tab.key
+                    ? 'bg-surface text-on-surface shadow-sm ring-1 ring-black/[0.04] dark:ring-white/[0.08]'
+                    : 'text-on-surface-muted hover:text-on-surface-medium'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div className="relative sm:w-64">
+            <Search
+              size={14}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-faint pointer-events-none"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar inquilino o depto..."
+              className={`${inputCls} pl-8 py-2 text-xs`}
+            />
+          </div>
+        </div>
+      )}
 
       {contracts.length === 0 ? (
         <EmptyState
@@ -267,89 +402,167 @@ export default function Contracts() {
           title="Sin contratos"
           description="Crea un contrato asociando inquilinos con departamentos."
         />
+      ) : filteredContracts.length === 0 ? (
+        <EmptyState
+          icon={FileText}
+          title="Sin resultados"
+          description="No hay contratos que coincidan con el filtro seleccionado."
+        />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
-          {contracts.map((c) => (
-            <div
-              key={c.id}
-              className="bg-surface rounded-2xl border border-border p-5 hover:shadow-lg hover:shadow-shadow hover:border-border transition-all duration-200 flex flex-col"
-            >
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 ring-1 ring-amber-100 dark:ring-amber-800/40">
-                  Contrato #{c.id}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => openEditModal(c)}
-                  className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-on-surface-faint hover:text-on-surface hover:bg-surface-raised active:scale-95 transition-all duration-150"
-                  aria-label="Editar contrato"
-                  title="Editar contrato"
-                >
-                  <Pencil size={15} />
-                </button>
-              </div>
-              <h3 className="font-semibold text-on-surface">
-                {c.tenant?.name}
-              </h3>
-              <p className="text-sm text-on-surface-muted mt-0.5">
-                {c.department?.name} - {c.department?.property?.name}
-              </p>
-
-              <div className="grid grid-cols-2 gap-x-4 gap-y-2 mt-4 text-sm">
-                <div className="flex items-center gap-1.5 text-on-surface-medium">
-                  <Calendar size={14} className="text-on-surface-faint" />
-                  {formatDate(c.startDate)}
-                </div>
-                <div className="flex items-center gap-1.5 text-on-surface-medium">
-                  <Calendar size={14} className="text-on-surface-faint" />
-                  {formatDate(c.endDate)}
-                </div>
-                <div className="flex items-center gap-1.5 text-on-surface-medium">
-                  <DollarSign size={14} className="text-on-surface-faint" />
-                  S/ {formatMoney(c.rentAmount)}
-                </div>
-                <div className="flex items-center gap-1.5 text-on-surface-medium">
-                  <DollarSign size={14} className="text-on-surface-faint" />
-                  Garantia: S/ {formatMoney(c.guaranteeDeposit)}
-                </div>
-                {c.balance !== undefined && (
-                  <div className="col-span-2 mt-1 p-2 rounded-lg bg-surface-alt ring-1 ring-border-light flex justify-between items-center">
-                    <span className="text-xs font-medium text-on-surface-muted">
-                      Saldo:
-                    </span>
+          {filteredContracts.map((c) => {
+            const state = getContractState(c, today);
+            const meta = statusMeta[state];
+            const shortCode = c.id.slice(0, 8).toUpperCase();
+            return (
+              <div
+                key={c.id}
+                className={`bg-surface rounded-2xl border border-border p-5 hover:shadow-lg hover:shadow-shadow transition-all duration-200 flex flex-col ${
+                  state === 'terminated' ? 'opacity-80' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className={`font-bold ${c.balance >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}
+                      className={`inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-full flex-shrink-0 ${meta.cls}`}
                     >
-                      S/ {formatMoney(c.balance)}
+                      {meta.label}
                     </span>
+                    {c.department?.id && state !== 'terminated' ? (
+                      <Link
+                        to={`/departments/${c.department.id}/billing`}
+                        className="inline-flex items-center gap-1 text-xs font-mono text-on-surface-muted hover:text-primary-600 dark:hover:text-primary-400 transition-colors truncate"
+                        title={`Abrir facturación · Contrato ${c.id}`}
+                      >
+                        #{shortCode}
+                        <ArrowUpRight size={12} className="flex-shrink-0" />
+                      </Link>
+                    ) : (
+                      <span
+                        className="text-xs font-mono text-on-surface-faint truncate"
+                        title={`Contrato ${c.id}`}
+                      >
+                        #{shortCode}
+                      </span>
+                    )}
                   </div>
-                )}
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(c)}
+                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-on-surface-faint hover:text-on-surface hover:bg-surface-raised active:scale-95 transition-all duration-150 flex-shrink-0"
+                    aria-label="Editar contrato"
+                    title="Editar contrato"
+                  >
+                    <Pencil size={15} />
+                  </button>
+                </div>
 
-              <div className="flex gap-2 mt-auto pt-4 border-t border-border-light mt-4">
-                <button
-                  onClick={() => {
-                    setSelectedContract(c);
-                    setReceipt(null);
-                    setReceiptModal(true);
-                  }}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 text-sm font-medium rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 active:bg-blue-150 shadow-sm ring-1 ring-blue-100 dark:ring-blue-800/40 transition-all duration-150"
-                >
-                  <Receipt size={15} /> Recibo
-                </button>
-                <button
-                  onClick={() => {
-                    setSelectedContract(c);
-                    setSettlement(null);
-                    setSettlementModal(true);
-                  }}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 text-sm font-medium rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 active:bg-emerald-150 shadow-sm ring-1 ring-emerald-100 dark:ring-emerald-800/40 transition-all duration-150"
-                >
-                  <Scale size={15} /> Liquidacion
-                </button>
+                {c.tenant?.id ? (
+                  <Link
+                    to={`/tenants/${c.tenant.id}`}
+                    className="font-semibold text-on-surface hover:text-primary-600 dark:hover:text-primary-400 transition-colors truncate"
+                  >
+                    {c.tenant.name}
+                  </Link>
+                ) : (
+                  <h3 className="font-semibold text-on-surface truncate">
+                    {c.tenant?.name}
+                  </h3>
+                )}
+
+                <div className="flex items-center gap-1.5 text-[13px] text-on-surface-muted mt-1 min-w-0">
+                  {c.department?.id ? (
+                    <Link
+                      to={`/departments/${c.department.id}`}
+                      className="inline-flex items-center gap-1 hover:text-primary-600 dark:hover:text-primary-400 transition-colors truncate"
+                    >
+                      <DoorOpen size={13} className="flex-shrink-0" />
+                      <span className="truncate">{c.department.name}</span>
+                    </Link>
+                  ) : (
+                    <span>{c.department?.name}</span>
+                  )}
+                  {c.department?.property && (
+                    <>
+                      <span className="text-on-surface-ghost">·</span>
+                      <Link
+                        to={`/properties/${c.department.property.id}`}
+                        className="inline-flex items-center gap-1 hover:text-primary-600 dark:hover:text-primary-400 transition-colors truncate"
+                      >
+                        <Building2 size={12} className="flex-shrink-0" />
+                        <span className="truncate">
+                          {c.department.property.name}
+                        </span>
+                      </Link>
+                    </>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2 mt-4 mb-4 text-sm">
+                  <div className="flex items-center gap-1.5 text-on-surface-medium">
+                    <Calendar size={14} className="text-on-surface-faint" />
+                    {formatDate(c.startDate)}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-on-surface-medium">
+                    <Calendar size={14} className="text-on-surface-faint" />
+                    {formatDate(c.endDate)}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-on-surface-medium">
+                    <DollarSign size={14} className="text-on-surface-faint" />
+                    S/ {formatMoney(c.rentAmount)}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-on-surface-medium">
+                    <DollarSign size={14} className="text-on-surface-faint" />
+                    Garantia: S/ {formatMoney(c.guaranteeDeposit)}
+                  </div>
+                  {c.balance !== undefined && (
+                    <div className="col-span-2 mt-1 p-2.5 rounded-xl bg-surface-alt ring-1 ring-border-light flex justify-between items-center">
+                      <span className="text-xs font-medium text-on-surface-muted">
+                        Saldo:
+                      </span>
+                      <span
+                        className={`font-bold ${c.balance >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}
+                      >
+                        S/ {formatMoney(c.balance)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex gap-2 mt-auto pt-4 border-t border-border-light">
+                  {c.department?.id && state !== 'terminated' ? (
+                    <Link
+                      to={`/departments/${c.department.id}/billing`}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 ring-1 ring-blue-200/60 dark:ring-blue-800/40 transition-all duration-150"
+                    >
+                      <Receipt size={14} /> Facturación
+                    </Link>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        setSelectedContract(c);
+                        setReceipt(null);
+                        setReceiptModal(true);
+                      }}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 ring-1 ring-blue-200/60 dark:ring-blue-800/40 transition-all duration-150"
+                    >
+                      <Receipt size={14} /> Recibo
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      setSelectedContract(c);
+                      setSettlement(null);
+                      setSettlementModal(true);
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 ring-1 ring-emerald-200/60 dark:ring-emerald-800/40 transition-all duration-150"
+                  >
+                    <Scale size={14} /> Liquidacion
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -459,12 +672,19 @@ export default function Contracts() {
               className={inputCls}
             >
               <option value="">Seleccionar...</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} - {d.property?.name}
-                </option>
-              ))}
+              {departments
+                .filter((d) => d.isAvailable !== false)
+                .map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} - {d.property?.name}
+                  </option>
+                ))}
             </select>
+            {departments.every((d) => d.isAvailable === false) && (
+              <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                No hay departamentos disponibles actualmente.
+              </p>
+            )}
           </div>
           <button type="submit" disabled={submitting} className={btnCls}>
             {submitting ? 'Guardando...' : 'Crear Contrato'}

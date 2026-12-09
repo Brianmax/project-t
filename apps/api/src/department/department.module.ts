@@ -6,6 +6,7 @@ import { Department } from './entities/department.entity';
 import { Property } from '../property/entities/property.entity';
 import { DepartmentMeter } from '../department-meter/entities/department-meter.entity';
 import { MeterReading } from '../meter-reading/entities/meter-reading.entity';
+import { Contract } from '../contract/entities/contract.entity';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { MeterReading } from '../meter-reading/entities/meter-reading.entity';
       Property,
       DepartmentMeter,
       MeterReading,
+      Contract,
     ]),
   ],
   controllers: [DepartmentController],

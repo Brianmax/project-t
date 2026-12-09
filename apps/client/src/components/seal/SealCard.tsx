@@ -1,6 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Zap, RefreshCw, Pencil, Link as LinkIcon } from 'lucide-react';
-import { apiFetch, apiPost, apiPatch, getAccessToken } from '../../lib/api';
+import {
+  API_BASE,
+  apiFetch,
+  apiPost,
+  apiPatch,
+  getAccessToken,
+} from '../../lib/api';
 import { showSuccess, showError } from '../../lib/toast';
 import SealLinkModal from './SealLinkModal';
 import SealBillsTable from './SealBillsTable';
@@ -13,8 +19,6 @@ interface SealCardProps {
   sealLastSyncError: string | null;
   onPropertyUpdate: (p: Record<string, unknown>) => void;
 }
-
-const API_BASE = 'http://localhost:3001';
 
 export default function SealCard({
   propertyId,

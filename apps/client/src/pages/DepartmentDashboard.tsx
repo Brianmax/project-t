@@ -13,8 +13,13 @@ import {
   Mail,
   Phone,
   Pencil,
+  Trash2,
+  AlertTriangle,
+  History,
+  UserPlus,
+  DollarSign,
 } from 'lucide-react';
-import { apiFetch, apiPost } from '../lib/api';
+import { apiFetch, apiPost, apiPatch, apiDelete } from '../lib/api';
 import { PageSkeleton, TableSkeleton } from '../components/Skeleton';
 import EmptyState from '../components/EmptyState';
 import Modal from '../components/Modal';
@@ -43,6 +48,7 @@ interface Department {
   floor: number;
   numberOfRooms: number;
   isAvailable: boolean;
+  propertyId?: string;
   property?: Property;
 }
 
@@ -95,12 +101,34 @@ interface Contract {
   tenant: Tenant;
 }
 
+interface TerminationSummary {
+  contractId: string;
+  actualDepartureDate: string;
+  apartmentCondition: string | null;
+}
+
+const MONTH_NAMES = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
 export default function DepartmentDashboard() {
   const { id } = useParams<{ id: string }>();
   const departmentId = id!;
   const navigate = useNavigate();
 
   const [department, setDepartment] = useState<Department | null>(null);
+  const [contracts, setContracts] = useState<Contract[]>([]);
   const [activeContract, setActiveContract] = useState<Contract | null>(null);
   const [meters, setMeters] = useState<DepartmentMeter[]>([]);
   const [consumption, setConsumption] = useState<ConsumptionData | null>(null);
@@ -110,6 +138,12 @@ export default function DepartmentDashboard() {
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const [contractHistoryOpen, setContractHistoryOpen] = useState(false);
+  const [terminationsByContract, setTerminationsByContract] = useState<
+    Record<string, TerminationSummary | null>
+  >({});
+
+  // Reading creation modal
   const [lightValue, setLightValue] = useState('');
   const [waterValue, setWaterValue] = useState('');
   const [readingDate, setReadingDate] = useState(() =>
@@ -118,11 +152,13 @@ export default function DepartmentDashboard() {
   const [submitting, setSubmitting] = useState(false);
   const [readingModalOpen, setReadingModalOpen] = useState(false);
 
+  // Reading edit modal
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [editDate, setEditDate] = useState('');
   const [editSubmitting, setEditSubmitting] = useState(false);
 
+  // Add missing reading modal
   const [addMissing, setAddMissing] = useState<{
     type: 'light' | 'water';
     month: number;
@@ -132,35 +168,61 @@ export default function DepartmentDashboard() {
   const [addMissingDate, setAddMissingDate] = useState('');
   const [addMissingSubmitting, setAddMissingSubmitting] = useState(false);
 
+  // Edit / Delete department modals
+  const [properties, setProperties] = useState<Property[]>([]);
+  const [editDeptOpen, setEditDeptOpen] = useState(false);
+  const [deptName, setDeptName] = useState('');
+  const [deptFloor, setDeptFloor] = useState('');
+  const [deptRooms, setDeptRooms] = useState('');
+  const [deptPropertyId, setDeptPropertyId] = useState('');
+  const [editDeptSubmitting, setEditDeptSubmitting] = useState(false);
+
+  const [deleteDeptOpen, setDeleteDeptOpen] = useState(false);
+  const [deleteDeptSubmitting, setDeleteDeptSubmitting] = useState(false);
+
+  // Assign tenant / create contract modal (when vacant)
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [allTenants, setAllTenants] = useState<Tenant[]>([]);
+  const [selectedTenantId, setSelectedTenantId] = useState('');
+  const [contractStart, setContractStart] = useState(() =>
+    new Date().toISOString().slice(0, 10),
+  );
+  const [contractEnd, setContractEnd] = useState('');
+  const [contractRent, setContractRent] = useState('');
+  const [contractAdvance, setContractAdvance] = useState('');
+  const [contractGuarantee, setContractGuarantee] = useState('');
+  const [assignSubmitting, setAssignSubmitting] = useState(false);
+
+  // Adding a missing meter
+  const [addingMeterType, setAddingMeterType] = useState<
+    'light' | 'water' | null
+  >(null);
+
   const fetchData = useCallback(
     () =>
       Promise.all([
         apiFetch<Department>(`/departments/${departmentId}`),
-        apiFetch<DepartmentMeter[]>('/department-meters'),
+        apiFetch<DepartmentMeter[]>(
+          `/department-meters?departmentId=${departmentId}`,
+        ),
         apiFetch<ConsumptionData>(`/departments/${departmentId}/consumption`),
-        apiFetch<Contract[]>('/contracts'),
+        apiFetch<Contract[]>(`/contracts?departmentId=${departmentId}`),
       ])
-        .then(([dept, allMeters, cons, allContracts]) => {
+        .then(([dept, deptMeters, cons, deptContracts]) => {
           setDepartment(dept);
+          setContracts(deptContracts);
 
           const today = new Date().toISOString().slice(0, 10);
+          const activeList = deptContracts
+            .filter((c) => c.status === 'active' && c.tenant)
+            .sort((a, b) => b.endDate.localeCompare(a.endDate));
           const contract =
-            allContracts
-              .filter(
-                (c) =>
-                  c.departmentId === departmentId &&
-                  c.status === 'active' &&
-                  c.endDate >= today &&
-                  c.tenant,
-              )
-              .sort((a, b) => b.endDate.localeCompare(a.endDate))[0] ?? null;
+            activeList.find((c) => c.endDate.slice(0, 10) >= today) ??
+            activeList[0] ??
+            null;
           setActiveContract(contract);
 
-          const deptMeters = allMeters.filter(
-            (m) => m.department?.id === departmentId,
-          );
           setMeters(deptMeters);
-
           setConsumption(cons);
         })
         .catch(() =>
@@ -179,7 +241,44 @@ export default function DepartmentDashboard() {
     setHistoryOpen(false);
     setHistoryLoaded(false);
     setHistoryLoading(false);
+    setContractHistoryOpen(false);
+    setTerminationsByContract({});
   }, [departmentId]);
+
+  const pastContracts = useMemo(
+    () =>
+      contracts
+        .filter((c) => c.id !== activeContract?.id)
+        .sort((a, b) => b.endDate.localeCompare(a.endDate)),
+    [contracts, activeContract],
+  );
+
+  useEffect(() => {
+    if (!contractHistoryOpen || pastContracts.length === 0) return;
+    const missing = pastContracts.filter(
+      (c) =>
+        c.status === 'terminated' && !(c.id in terminationsByContract),
+    );
+    if (missing.length === 0) return;
+
+    Promise.all(
+      missing.map(async (c) => {
+        try {
+          const t = await apiFetch<TerminationSummary | null>(
+            `/contracts/${c.id}/termination`,
+          );
+          return [c.id, t] as const;
+        } catch {
+          return [c.id, null] as const;
+        }
+      }),
+    ).then((entries) => {
+      setTerminationsByContract((prev) => ({
+        ...prev,
+        ...Object.fromEntries(entries),
+      }));
+    });
+  }, [contractHistoryOpen, pastContracts, terminationsByContract]);
 
   const fetchReadingsHistory = useCallback(async () => {
     if (meters.length === 0) {
@@ -189,13 +288,10 @@ export default function DepartmentDashboard() {
     }
     setHistoryLoading(true);
     try {
-      const allReadings = await apiFetch<MeterReading[]>('/meter-readings');
-      const meterIds = new Set(meters.map((m) => m.id));
-      const deptReadings = allReadings
-        .filter((r) =>
-          meterIds.has(r.departmentMeterId ?? r.departmentMeter?.id),
-        )
-        .sort((a, b) => b.date.localeCompare(a.date));
+      const deptReadings = await apiFetch<MeterReading[]>(
+        `/meter-readings?departmentId=${departmentId}`,
+      );
+      deptReadings.sort((a, b) => b.date.localeCompare(a.date));
       setReadings(deptReadings);
       setHistoryLoaded(true);
     } catch {
@@ -203,7 +299,7 @@ export default function DepartmentDashboard() {
     } finally {
       setHistoryLoading(false);
     }
-  }, [meters]);
+  }, [departmentId, meters.length]);
 
   useEffect(() => {
     if (historyOpen && !historyLoaded && !historyLoading) {
@@ -269,8 +365,8 @@ export default function DepartmentDashboard() {
     }
   };
 
-  const openEdit = (id: string, value: number, date: string) => {
-    setEditingId(id);
+  const openEdit = (readingId: string, value: number, date: string) => {
+    setEditingId(readingId);
     setEditValue(String(value));
     setEditDate(date.slice(0, 10));
   };
@@ -331,6 +427,146 @@ export default function DepartmentDashboard() {
     }
   };
 
+  const openEditDepartmentModal = async () => {
+    if (!department) return;
+    setDeptName(department.name);
+    setDeptFloor(String(department.floor));
+    setDeptRooms(String(department.numberOfRooms));
+    setDeptPropertyId(department.property?.id ?? department.propertyId ?? '');
+    setEditDeptOpen(true);
+    if (properties.length === 0) {
+      try {
+        const props = await apiFetch<Property[]>('/properties');
+        setProperties(props);
+      } catch {
+        // ignore; fallback to current property
+      }
+    }
+  };
+
+  const handleEditDepartmentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!department || !deptName.trim() || deptFloor === '' || deptRooms === '')
+      return;
+    setEditDeptSubmitting(true);
+    try {
+      const updated = await apiPatch<Department>(
+        `/departments/${department.id}`,
+        {
+          name: deptName.trim(),
+          floor: Number(deptFloor),
+          numberOfRooms: Number(deptRooms),
+          ...(deptPropertyId ? { propertyId: deptPropertyId } : {}),
+        },
+      );
+      setDepartment(updated);
+      setEditDeptOpen(false);
+      showSuccess('Departamento actualizado exitosamente');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('already exists')) {
+        showError('Ya existe un departamento con ese nombre en esta propiedad');
+      } else {
+        showError('Error al actualizar el departamento');
+      }
+    } finally {
+      setEditDeptSubmitting(false);
+    }
+  };
+
+  const handleDeleteDepartment = async () => {
+    if (!department) return;
+    setDeleteDeptSubmitting(true);
+    try {
+      await apiDelete(`/departments/${department.id}`);
+      showSuccess('Departamento eliminado exitosamente');
+      navigate(
+        department.property
+          ? `/properties/${department.property.id}`
+          : '/departments',
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('associated contract')) {
+        showError(
+          'No se puede eliminar un departamento que tiene contratos asociados',
+        );
+      } else {
+        showError('Error al eliminar el departamento');
+      }
+      setDeleteDeptOpen(false);
+    } finally {
+      setDeleteDeptSubmitting(false);
+    }
+  };
+
+  const openAssignModal = async () => {
+    setSelectedTenantId('');
+    setContractStart(new Date().toISOString().slice(0, 10));
+    setContractEnd('');
+    setContractRent('');
+    setContractAdvance('');
+    setContractGuarantee('');
+    setAssignModalOpen(true);
+    if (allTenants.length === 0) {
+      try {
+        const list = await apiFetch<Tenant[]>('/tenants');
+        setAllTenants(list);
+      } catch {
+        showError('No se pudieron cargar los inquilinos');
+      }
+    }
+  };
+
+  const handleAssignContract = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTenantId || !contractStart || !contractEnd || !contractRent) {
+      return;
+    }
+    setAssignSubmitting(true);
+    try {
+      await apiPost('/contracts', {
+        tenantId: selectedTenantId,
+        departmentId,
+        startDate: contractStart,
+        endDate: contractEnd,
+        rentAmount: Number(contractRent),
+        advancePayment: Number(contractAdvance) || 0,
+        guaranteeDeposit: Number(contractGuarantee) || 0,
+      });
+      setAssignModalOpen(false);
+      await fetchData();
+      showSuccess('Contrato creado exitosamente');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('startDate')) {
+        showError('La fecha de inicio debe ser anterior o igual a la fecha fin');
+      } else {
+        showError('Error al crear el contrato');
+      }
+    } finally {
+      setAssignSubmitting(false);
+    }
+  };
+
+  const handleAddMissingMeter = async (type: 'light' | 'water') => {
+    setAddingMeterType(type);
+    try {
+      await apiPost('/department-meters', {
+        meterType: type,
+        departmentId,
+      });
+      await fetchData();
+      showSuccess(
+        `Medidor de ${type === 'light' ? 'luz' : 'agua'} agregado exitosamente`,
+      );
+    } catch {
+      showError('Error al agregar medidor');
+    } finally {
+      setAddingMeterType(null);
+    }
+  };
+
   const openReadingModal = () => {
     setLightValue('');
     setWaterValue('');
@@ -344,20 +580,6 @@ export default function DepartmentDashboard() {
     () => new Map(meters.map((m) => [m.id, m.meterType])),
     [meters],
   );
-  const monthNames = [
-    'Enero',
-    'Febrero',
-    'Marzo',
-    'Abril',
-    'Mayo',
-    'Junio',
-    'Julio',
-    'Agosto',
-    'Septiembre',
-    'Octubre',
-    'Noviembre',
-    'Diciembre',
-  ];
   const monthlyReadings = useMemo(() => {
     type Row = {
       key: string;
@@ -413,7 +635,7 @@ export default function DepartmentDashboard() {
           key: rowKey,
           year: bm.year,
           month: bm.month,
-          label: `${monthNames[bm.month]} ${bm.year} (${dateKey})`,
+          label: `${MONTH_NAMES[bm.month]} ${bm.year} (${dateKey})`,
           light: null,
           water: null,
           lightDate: null,
@@ -463,6 +685,11 @@ export default function DepartmentDashboard() {
     );
   }
 
+  const today = new Date().toISOString().slice(0, 10);
+  const isContractExpired =
+    Boolean(activeContract) &&
+    activeContract!.endDate.slice(0, 10) < today;
+
   return (
     <div className="animate-fade-in max-w-5xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center gap-4 mb-6">
@@ -481,6 +708,14 @@ export default function DepartmentDashboard() {
             {department.name}
           </h1>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-on-surface-muted mt-0.5">
+            {department.property && (
+              <Link
+                to={`/properties/${department.property.id}`}
+                className="hover:text-primary-600 transition-colors"
+              >
+                {department.property.name}
+              </Link>
+            )}
             <div className="flex items-center gap-1.5">
               <Layers size={14} />
               Piso {department.floor}
@@ -496,23 +731,55 @@ export default function DepartmentDashboard() {
             </span>
           </div>
         </div>
-        {activeContract?.tenant && (
+        <div className="flex items-center gap-2 flex-shrink-0">
           <button
             type="button"
-            onClick={handleBillingClick}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 ring-1 ring-blue-200/50 dark:ring-blue-700/40 transition-all duration-150 flex-shrink-0"
+            onClick={() => void openEditDepartmentModal()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-xl bg-surface-raised hover:bg-surface-alt text-on-surface-medium hover:text-on-surface transition-all duration-150"
+            title="Editar departamento"
           >
-            <Receipt size={16} />
-            Facturacion
+            <Pencil size={15} />
+            <span className="hidden sm:inline">Editar</span>
           </button>
-        )}
+          <button
+            type="button"
+            onClick={() => setDeleteDeptOpen(true)}
+            disabled={contracts.length > 0}
+            className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-surface-raised text-on-surface-medium hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-150"
+            title={
+              contracts.length > 0
+                ? 'No se puede eliminar: tiene contratos asociados'
+                : 'Eliminar departamento'
+            }
+          >
+            <Trash2 size={15} />
+          </button>
+          {activeContract?.tenant && (
+            <button
+              type="button"
+              onClick={handleBillingClick}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 ring-1 ring-blue-200/50 dark:ring-blue-700/40 transition-all duration-150"
+            >
+              <Receipt size={16} />
+              Facturacion
+            </button>
+          )}
+        </div>
       </div>
 
-      {activeContract?.tenant && (
+      {activeContract?.tenant ? (
         <div className="bg-surface rounded-2xl border border-border p-5 shadow-sm mb-8">
-          <h2 className="text-lg font-semibold text-on-surface-strong mb-3">
-            Inquilino
-          </h2>
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <h2 className="text-lg font-semibold text-on-surface-strong">
+              Inquilino Actual
+            </h2>
+            {isContractExpired && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 ring-1 ring-amber-200/60 dark:ring-amber-700/40">
+                <AlertTriangle size={12} />
+                Contrato vencido — pendiente renovar o terminar
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-900/40 ring-1 ring-emerald-200/50 dark:ring-emerald-700/40 flex items-center justify-center text-emerald-700 dark:text-emerald-300 font-bold text-lg flex-shrink-0">
               {activeContract.tenant.name.charAt(0).toUpperCase()}
@@ -540,26 +807,75 @@ export default function DepartmentDashboard() {
                   {formatDate(activeContract.startDate)} —{' '}
                   {formatDate(activeContract.endDate)}
                 </div>
+                <div className="flex items-center gap-1.5">
+                  <DollarSign size={13} className="text-on-surface-faint" />
+                  S/ {Number(activeContract.rentAmount).toFixed(2)} / mes
+                </div>
               </div>
             </div>
           </div>
         </div>
+      ) : (
+        department.isAvailable && (
+          <div className="bg-surface rounded-2xl border border-dashed border-border p-5 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold text-on-surface-strong">
+                Departamento disponible
+              </h2>
+              <p className="text-[13px] text-on-surface-muted mt-0.5">
+                Actualmente no tiene un contrato activo asignado.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void openAssignModal()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-xl bg-primary-600 hover:bg-primary-700 text-white shadow-sm shadow-primary-600/20 transition-all duration-150 self-start sm:self-auto"
+            >
+              <UserPlus size={15} />
+              Asignar Inquilino
+            </button>
+          </div>
+        )
       )}
 
       <div className="flex items-center justify-between gap-3 mb-3">
         <h2 className="text-lg font-semibold text-on-surface-strong">
           Consumo Actual
         </h2>
-        {(lightMeter || waterMeter) && (
-          <button
-            type="button"
-            onClick={openReadingModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-surface-raised text-on-surface-medium hover:text-on-surface-strong transition-all duration-150"
-          >
-            <Plus size={14} />
-            Nueva Lectura
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {!lightMeter && (
+            <button
+              type="button"
+              disabled={addingMeterType === 'light'}
+              onClick={() => void handleAddMissingMeter('light')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 ring-1 ring-amber-200/60 dark:ring-amber-700/40 hover:bg-amber-100 transition-colors disabled:opacity-50"
+            >
+              <Plus size={13} />
+              Medidor Luz
+            </button>
+          )}
+          {!waterMeter && (
+            <button
+              type="button"
+              disabled={addingMeterType === 'water'}
+              onClick={() => void handleAddMissingMeter('water')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 ring-1 ring-blue-200/60 dark:ring-blue-700/40 hover:bg-blue-100 transition-colors disabled:opacity-50"
+            >
+              <Plus size={13} />
+              Medidor Agua
+            </button>
+          )}
+          {(lightMeter || waterMeter) && (
+            <button
+              type="button"
+              onClick={openReadingModal}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-surface-raised text-on-surface-medium hover:text-on-surface-strong transition-all duration-150"
+            >
+              <Plus size={14} />
+              Nueva Lectura
+            </button>
+          )}
+        </div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
         <div className="bg-surface rounded-2xl border border-border p-5 shadow-sm">
@@ -569,7 +885,11 @@ export default function DepartmentDashboard() {
             </div>
             <h3 className="font-semibold text-on-surface">Luz</h3>
           </div>
-          {consumption && consumption.light.prevReading !== null ? (
+          {!lightMeter ? (
+            <p className="text-[13px] text-on-surface-faint">
+              Sin medidor de luz asignado
+            </p>
+          ) : consumption && consumption.light.prevReading !== null ? (
             <div className="space-y-1 text-sm">
               <div className="flex justify-between">
                 <span className="text-[13px] text-on-surface-muted">
@@ -611,7 +931,11 @@ export default function DepartmentDashboard() {
             </div>
             <h3 className="font-semibold text-on-surface">Agua</h3>
           </div>
-          {consumption && consumption.water.prevReading !== null ? (
+          {!waterMeter ? (
+            <p className="text-[13px] text-on-surface-faint">
+              Sin medidor de agua asignado
+            </p>
+          ) : consumption && consumption.water.prevReading !== null ? (
             <div className="space-y-1 text-sm">
               <div className="flex justify-between">
                 <span className="text-[13px] text-on-surface-muted">
@@ -649,7 +973,7 @@ export default function DepartmentDashboard() {
           <EmptyState
             icon={DoorOpen}
             title="Sin medidores"
-            description="Este departamento no tiene medidores asignados."
+            description="Este departamento no tiene medidores asignados. Usa los botones superiores para agregarlos."
           />
         </div>
       )}
@@ -765,6 +1089,71 @@ export default function DepartmentDashboard() {
             </table>
           </div>
         ))}
+
+      {pastContracts.length > 0 && (
+        <div className="mb-8">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold text-on-surface-strong flex items-center gap-2">
+              <History size={18} className="text-on-surface-faint" />
+              Historial de Contratos ({pastContracts.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => setContractHistoryOpen((prev) => !prev)}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-surface-raised text-on-surface-medium hover:text-on-surface-strong transition-all duration-150"
+            >
+              {contractHistoryOpen ? 'Ocultar historial' : 'Ver historial'}
+            </button>
+          </div>
+          {contractHistoryOpen && (
+            <div className={tableContainerCls}>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className={tableHeaderCls}>
+                    <th className={tableHeaderCellCls}>Inquilino</th>
+                    <th className={tableHeaderCellCls}>Periodo</th>
+                    <th className={tableHeaderCellCls}>Renta</th>
+                    <th className={tableHeaderCellCls}>Condición de entrega</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pastContracts.map((c) => {
+                    const term = terminationsByContract[c.id];
+                    return (
+                      <tr key={c.id} className={tableRowCls}>
+                        <td className={tableCellCls}>
+                          {c.tenant ? (
+                            <Link
+                              to={`/tenants/${c.tenant.id}`}
+                              className="font-medium text-on-surface hover:text-primary-600 transition-colors"
+                            >
+                              {c.tenant.name}
+                            </Link>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                        <td className={`${tableCellCls} text-on-surface-medium`}>
+                          {formatDate(c.startDate)} —{' '}
+                          {formatDate(term?.actualDepartureDate ?? c.endDate)}
+                        </td>
+                        <td
+                          className={`${tableCellCls} font-medium text-on-surface`}
+                        >
+                          S/ {Number(c.rentAmount).toFixed(2)}
+                        </td>
+                        <td className={`${tableCellCls} text-on-surface-muted`}>
+                          {term?.apartmentCondition || 'Sin observaciones'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       <Modal
         isOpen={readingModalOpen}
@@ -937,6 +1326,215 @@ export default function DepartmentDashboard() {
           </div>
           <button type="submit" disabled={editSubmitting} className={btnCls}>
             {editSubmitting ? 'Guardando...' : 'Guardar cambios'}
+          </button>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={editDeptOpen}
+        onClose={() => setEditDeptOpen(false)}
+        title="Editar Departamento"
+      >
+        <form onSubmit={handleEditDepartmentSubmit} className="space-y-4">
+          <div>
+            <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+              Nombre
+            </label>
+            <input
+              type="text"
+              value={deptName}
+              onChange={(e) => setDeptName(e.target.value)}
+              required
+              className={inputCls}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+                Piso
+              </label>
+              <input
+                type="number"
+                step="1"
+                value={deptFloor}
+                onChange={(e) => setDeptFloor(e.target.value)}
+                required
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+                Habitaciones
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="1"
+                value={deptRooms}
+                onChange={(e) => setDeptRooms(e.target.value)}
+                required
+                className={inputCls}
+              />
+            </div>
+          </div>
+          {properties.length > 0 && (
+            <div>
+              <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+                Propiedad
+              </label>
+              <select
+                value={deptPropertyId}
+                onChange={(e) => setDeptPropertyId(e.target.value)}
+                required
+                className={inputCls}
+              >
+                {properties.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={editDeptSubmitting}
+            className={btnCls}
+          >
+            {editDeptSubmitting ? 'Guardando...' : 'Guardar cambios'}
+          </button>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={deleteDeptOpen}
+        onClose={() => setDeleteDeptOpen(false)}
+        title="Eliminar Departamento"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-on-surface-medium">
+            ¿Seguro que deseas eliminar{' '}
+            <strong className="text-on-surface">{department.name}</strong>? Se
+            eliminarán también sus medidores y lecturas asociadas. Esta acción
+            no se puede deshacer.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteDeptOpen(false)}
+              className="px-4 py-2 text-sm font-medium rounded-xl bg-surface-raised text-on-surface-medium hover:text-on-surface transition-colors"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={deleteDeptSubmitting}
+              onClick={() => void handleDeleteDepartment()}
+              className="px-4 py-2 text-sm font-medium rounded-xl bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 transition-colors"
+            >
+              {deleteDeptSubmitting ? 'Eliminando...' : 'Eliminar'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={assignModalOpen}
+        onClose={() => setAssignModalOpen(false)}
+        title={`Asignar Inquilino — ${department.name}`}
+      >
+        <form onSubmit={handleAssignContract} className="space-y-4">
+          <div>
+            <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+              Inquilino
+            </label>
+            <select
+              value={selectedTenantId}
+              onChange={(e) => setSelectedTenantId(e.target.value)}
+              required
+              className={inputCls}
+            >
+              <option value="">Seleccionar inquilino...</option>
+              {allTenants.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.documentId})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+                Fecha Inicio
+              </label>
+              <DatePicker
+                value={contractStart}
+                onChange={setContractStart}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+                Fecha Fin
+              </label>
+              <DatePicker
+                value={contractEnd}
+                onChange={setContractEnd}
+                required
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+              Renta Mensual
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={contractRent}
+              onChange={(e) => setContractRent(e.target.value)}
+              placeholder="1500.00"
+              required
+              className={inputCls}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+                Adelanto
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={contractAdvance}
+                onChange={(e) => setContractAdvance(e.target.value)}
+                placeholder="0.00"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+                Garantía
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={contractGuarantee}
+                onChange={(e) => setContractGuarantee(e.target.value)}
+                placeholder="0.00"
+                className={inputCls}
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={assignSubmitting}
+            className={btnCls}
+          >
+            {assignSubmitting ? 'Guardando...' : 'Crear Contrato'}
           </button>
         </form>
       </Modal>

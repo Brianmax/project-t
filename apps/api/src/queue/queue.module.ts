@@ -15,9 +15,21 @@ import { assertQueueConfig } from './queue-config';
         const featureEnabled =
           config.get<string>('RECEIPT_PDF_ENABLED') === 'true';
         assertQueueConfig(featureEnabled, host);
+        if (!host) {
+          return {
+            connection: {
+              host: '127.0.0.1',
+              port,
+              lazyConnect: true,
+              enableOfflineQueue: false,
+              maxRetriesPerRequest: 0,
+              retryStrategy: () => null,
+            },
+          };
+        }
         return {
           connection: {
-            host: host ?? 'localhost',
+            host,
             port,
           },
         };

@@ -6,6 +6,7 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -23,8 +24,22 @@ export class DepartmentController {
   }
 
   @Get()
-  findAll() {
-    return this.departmentService.findAll();
+  findAll(
+    @Query('propertyId') propertyId?: string,
+    @Query('isAvailable') isAvailable?: string,
+    @Query('search') search?: string,
+  ) {
+    const parsedAvailable =
+      isAvailable === 'true'
+        ? true
+        : isAvailable === 'false'
+          ? false
+          : undefined;
+    return this.departmentService.findAll({
+      propertyId,
+      isAvailable: parsedAvailable,
+      search,
+    });
   }
 
   @Get(':id')

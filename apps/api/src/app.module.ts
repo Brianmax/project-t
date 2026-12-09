@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { APP_GUARD } from '@nestjs/core';
 import { AppController } from './app.controller';
@@ -30,15 +30,40 @@ import { JwtGuard } from './auth/guards/jwt.guard';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    TypeOrmModule.forRoot({
-      type: 'postgres',
-      host: 'localhost',
-      port: 5432,
-      username: 'user',
-      password: 'password',
-      database: 'property_management',
-      autoLoadEntities: true,
-      synchronize: true,
+    TypeOrmModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const databaseUrl = config.get<string>('DATABASE_URL');
+        const synchronize = config.get<string>('DB_SYNCHRONIZE') !== 'false';
+
+        if (databaseUrl) {
+          const isLocal =
+            databaseUrl.includes('localhost') ||
+            databaseUrl.includes('127.0.0.1');
+          return {
+            type: 'postgres' as const,
+            url: databaseUrl,
+            ssl: isLocal ? false : { rejectUnauthorized: false },
+            autoLoadEntities: true,
+            synchronize,
+            extra: {
+              max: 5,
+            },
+          };
+        }
+
+        return {
+          type: 'postgres' as const,
+          host: config.get<string>('DB_HOST') ?? 'localhost',
+          port: Number(config.get<string>('DB_PORT') ?? '5432'),
+          username: config.get<string>('DB_USERNAME') ?? 'user',
+          password: config.get<string>('DB_PASSWORD') ?? 'password',
+          database: config.get<string>('DB_NAME') ?? 'property_management',
+          autoLoadEntities: true,
+          synchronize,
+        };
+      },
     }),
     PropertyModule,
     DepartmentModule,

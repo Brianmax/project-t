@@ -2,9 +2,10 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { DepartmentMeter } from './entities/department-meter.entity';
 import { CreateDepartmentMeterDto } from './dto/create-department-meter.dto';
 import { UpdateDepartmentMeterDto } from './dto/update-department-meter.dto';
@@ -24,6 +25,7 @@ export class DepartmentMeterService {
   ): Promise<DepartmentMeter> {
     const department = await this.departmentRepository.findOne({
       where: { id: createDepartmentMeterDto.departmentId },
+      relations: ['property'],
     });
     if (!department) {
       throw new BadRequestException(
@@ -31,21 +33,36 @@ export class DepartmentMeterService {
       );
     }
 
+    const existing = await this.departmentMeterRepository.findOne({
+      where: {
+        departmentId: department.id,
+        meterType: createDepartmentMeterDto.meterType,
+      },
+    });
+    if (existing) {
+      throw new ConflictException(
+        `Department "${department.name}" already has a "${createDepartmentMeterDto.meterType}" meter`,
+      );
+    }
+
     const departmentMeter = this.departmentMeterRepository.create({
       ...createDepartmentMeterDto,
-      department: department,
+      department,
     });
     return this.departmentMeterRepository.save(departmentMeter);
   }
 
-  async findAll(): Promise<DepartmentMeter[]> {
-    return this.departmentMeterRepository.find({ relations: ['department'] });
+  async findAll(departmentId?: string): Promise<DepartmentMeter[]> {
+    return this.departmentMeterRepository.find({
+      where: departmentId ? { departmentId } : {},
+      relations: ['department', 'department.property'],
+    });
   }
 
   async findOne(id: string): Promise<DepartmentMeter> {
     const departmentMeter = await this.departmentMeterRepository.findOne({
       where: { id },
-      relations: ['department'],
+      relations: ['department', 'department.property'],
     });
     if (!departmentMeter) {
       throw new NotFoundException(`DepartmentMeter with ID "${id}" not found`);
@@ -59,9 +76,15 @@ export class DepartmentMeterService {
   ): Promise<DepartmentMeter> {
     const departmentMeter = await this.findOne(id);
 
+    const targetDepartmentId =
+      updateDepartmentMeterDto.departmentId ?? departmentMeter.departmentId;
+    const targetMeterType =
+      updateDepartmentMeterDto.meterType ?? departmentMeter.meterType;
+
     if (updateDepartmentMeterDto.departmentId) {
       const department = await this.departmentRepository.findOne({
         where: { id: updateDepartmentMeterDto.departmentId },
+        relations: ['property'],
       });
       if (!department) {
         throw new BadRequestException(
@@ -69,6 +92,25 @@ export class DepartmentMeterService {
         );
       }
       departmentMeter.department = department;
+      departmentMeter.departmentId = department.id;
+    }
+
+    if (
+      updateDepartmentMeterDto.departmentId !== undefined ||
+      updateDepartmentMeterDto.meterType !== undefined
+    ) {
+      const existing = await this.departmentMeterRepository.findOne({
+        where: {
+          id: Not(id),
+          departmentId: targetDepartmentId,
+          meterType: targetMeterType,
+        },
+      });
+      if (existing) {
+        throw new ConflictException(
+          `Department already has a "${targetMeterType}" meter`,
+        );
+      }
     }
 
     this.departmentMeterRepository.merge(

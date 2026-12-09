@@ -1,4 +1,4 @@
-import { useState, FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Building2, LogIn } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -26,7 +26,7 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-surface flex items-center justify-center px-4">
+    <div className="min-h-screen bg-surface-alt flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="flex flex-col items-center mb-8">
           <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center shadow-lg shadow-primary-500/20 mb-4">
@@ -40,7 +40,7 @@ export default function Login() {
           </p>
         </div>
 
-        <div className="bg-surface-raised rounded-2xl border border-border p-6 shadow-sm">
+        <div className="bg-surface rounded-2xl border border-border p-6 shadow-sm">
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
             <div>
               <label className={labelCls}>Correo electrónico</label>
@@ -80,7 +80,7 @@ export default function Login() {
           ¿No tienes cuenta?{' '}
           <Link
             to="/register"
-            className="text-primary-600 hover:text-primary-700 font-medium"
+            className="text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 font-medium"
           >
             Regístrate
           </Link>

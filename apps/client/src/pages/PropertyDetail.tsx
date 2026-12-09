@@ -120,7 +120,7 @@ export default function PropertyDetail() {
   const [allPayments, setAllPayments] = useState<Payment[]>([]);
 
   const [consumptionMap, setConsumptionMap] = useState<
-    Record<number, ConsumptionData>
+    Record<string, ConsumptionData>
   >({});
 
   const [loading, setLoading] = useState(true);
@@ -148,6 +148,12 @@ export default function PropertyDetail() {
   const [deptLightReadingDate, setDeptLightReadingDate] = useState(() =>
     new Date().toISOString().slice(0, 10),
   );
+  const [deptInitialBillingMonth, setDeptInitialBillingMonth] = useState(
+    () => new Date().getMonth() + 1,
+  );
+  const [deptInitialBillingYear, setDeptInitialBillingYear] = useState(() =>
+    new Date().getFullYear(),
+  );
 
   const [tenantName, setTenantName] = useState('');
   const [tenantEmail, setTenantEmail] = useState('');
@@ -170,7 +176,7 @@ export default function PropertyDetail() {
   const [payContractId, setPayContractId] = useState('');
 
   const [readingModalOpen, setReadingModalOpen] = useState(false);
-  const [readingMeterId, setReadingMeterId] = useState<number | null>(null);
+  const [readingMeterId, setReadingMeterId] = useState<string | null>(null);
   const [readingValue, setReadingValue] = useState('');
   const [readingDate, setReadingDate] = useState('');
 
@@ -202,9 +208,7 @@ export default function PropertyDetail() {
   const today = new Date().toISOString().slice(0, 10);
 
   const isVisibleTenantContract = (contract: Contract) =>
-    contract.status === 'active' &&
-    contract.tenant &&
-    contract.endDate.slice(0, 10) >= today;
+    contract.status === 'active' && Boolean(contract.tenant);
 
   const visibleTenantContracts = useMemo(
     () =>
@@ -216,7 +220,7 @@ export default function PropertyDetail() {
               b.department?.name || '',
             ) || a.startDate.localeCompare(b.startDate),
         ),
-    [contracts, today],
+    [contracts],
   );
 
   const historicalTenantContracts = useMemo(
@@ -224,7 +228,7 @@ export default function PropertyDetail() {
       contracts
         .filter((c) => c.tenant && !isVisibleTenantContract(c))
         .sort((a, b) => b.endDate.localeCompare(a.endDate)),
-    [contracts, today],
+    [contracts],
   );
 
   const totalPayments = useMemo(
@@ -286,6 +290,8 @@ export default function PropertyDetail() {
     setDeptLightReading('');
     setDeptWaterReadingDate(todayStr());
     setDeptLightReadingDate(todayStr());
+    setDeptInitialBillingMonth(new Date().getMonth() + 1);
+    setDeptInitialBillingYear(new Date().getFullYear());
     setTenantName('');
     setTenantEmail('');
     setTenantPhone('');
@@ -355,7 +361,7 @@ export default function PropertyDetail() {
     setSubmitting(true);
     try {
       const body = {
-        name: deptName,
+        name: deptName.trim(),
         floor: Number(deptFloor),
         numberOfRooms: Number(deptRooms),
         propertyId,
@@ -363,14 +369,24 @@ export default function PropertyDetail() {
         initialWaterReadingDate: deptWaterReadingDate,
         initialElectricityReading: Number(deptLightReading),
         initialElectricityReadingDate: deptLightReadingDate,
+        initialBillingMonth: deptInitialBillingMonth,
+        initialBillingYear: deptInitialBillingYear,
       };
 
       const added = await apiPost<Department>('/departments', body);
       setDepartments((prev) => [...prev, added]);
+      const refreshedMeters =
+        await apiFetch<DepartmentMeter[]>('/department-meters');
+      setAllDeptMeters(refreshedMeters);
       setModalOpen(false);
       showSuccess('Departamento agregado exitosamente');
-    } catch {
-      showError('Error al agregar departamento');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('already exists')) {
+        showError('Ya existe un departamento con ese nombre en esta propiedad');
+      } else {
+        showError('Error al agregar departamento');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -442,8 +458,13 @@ export default function PropertyDetail() {
       setReadingDate(todayStr());
       setReadingModalOpen(true);
       showSuccess('Medidor de departamento agregado exitosamente');
-    } catch {
-      showError('Error al agregar medidor');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('already has')) {
+        showError('Este departamento ya tiene un medidor de ese tipo');
+      } else {
+        showError('Error al agregar medidor');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -649,7 +670,7 @@ export default function PropertyDetail() {
             onClick={() => setTab(t.key)}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-150 whitespace-nowrap ${
               tab === t.key
-                ? 'bg-surface text-on-surface shadow-sm ring-1 ring-black/[0.04]'
+                ? 'bg-surface text-on-surface shadow-sm ring-1 ring-black/[0.04] dark:ring-white/[0.08]'
                 : 'text-on-surface-muted hover:text-on-surface-medium'
             }`}
           >
@@ -814,6 +835,11 @@ export default function PropertyDetail() {
                           >
                             {contract.tenant.name}
                           </Link>
+                          {contract.endDate.slice(0, 10) < today && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 ring-1 ring-amber-200/50 dark:ring-amber-700/40">
+                              Vencido
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className={`${tableCellCls} hidden md:table-cell`}>
@@ -958,8 +984,9 @@ export default function PropertyDetail() {
                     <tr key={m.id} className={tableRowCls}>
                       <td
                         className={`${tableCellCls} font-mono text-on-surface-muted text-xs`}
+                        title={m.id}
                       >
-                        #{m.id}
+                        #{m.id.slice(0, 8).toUpperCase()}
                       </td>
                       <td className={tableCellCls}>
                         <div className="flex items-center gap-2">
@@ -984,7 +1011,7 @@ export default function PropertyDetail() {
                             setReadingDate(todayStr());
                             setReadingModalOpen(true);
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary-600 bg-primary-50 hover:bg-primary-100 rounded-lg transition-all duration-150"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary-600 dark:text-primary-300 bg-primary-50 dark:bg-primary-950/50 hover:bg-primary-100 dark:hover:bg-primary-900/60 rounded-lg transition-all duration-150"
                           title="Agregar Lectura"
                         >
                           <Plus size={13} />
@@ -1061,8 +1088,14 @@ export default function PropertyDetail() {
                       </td>
                       <td
                         className={`${tableCellCls} hidden md:table-cell text-on-surface-medium`}
+                        title={p.contract?.id}
                       >
-                        #{p.contract?.id} - {p.contract?.tenant?.name || 'N/A'}
+                        {p.contract?.tenant?.name || 'N/A'}
+                        {p.contract?.id && (
+                          <span className="ml-1.5 font-mono text-xs text-on-surface-faint">
+                            #{p.contract.id.slice(0, 8).toUpperCase()}
+                          </span>
+                        )}
                       </td>
                       <td
                         className={`${tableCellCls} hidden lg:table-cell text-on-surface-medium max-w-xs truncate`}
@@ -1090,10 +1123,9 @@ export default function PropertyDetail() {
         <SealCard
           propertyId={property.id}
           sealSupplyCode={property.sealSupplyCode}
-          sealBranchCode={property.sealBranchCode}
           sealLastSyncedAt={property.sealLastSyncedAt}
           sealLastSyncError={property.sealLastSyncError}
-          onPropertyUpdate={(p) => setProperty(p as Property)}
+          onPropertyUpdate={(p) => setProperty(p as unknown as Property)}
         />
       </div>
 
@@ -1187,10 +1219,60 @@ export default function PropertyDetail() {
                   <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5 mt-2">
                     Fecha Lectura Luz
                   </label>
-                  <DatePicker
+                    <DatePicker
                     value={deptLightReadingDate}
                     onChange={setDeptLightReadingDate}
                     required
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+                    Mes de Facturación
+                  </label>
+                  <select
+                    value={deptInitialBillingMonth}
+                    onChange={(e) =>
+                      setDeptInitialBillingMonth(Number(e.target.value))
+                    }
+                    required
+                    className={inputCls}
+                  >
+                    {[
+                      'Enero',
+                      'Febrero',
+                      'Marzo',
+                      'Abril',
+                      'Mayo',
+                      'Junio',
+                      'Julio',
+                      'Agosto',
+                      'Septiembre',
+                      'Octubre',
+                      'Noviembre',
+                      'Diciembre',
+                    ].map((n, i) => (
+                      <option key={i + 1} value={i + 1}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+                    Año de Facturación
+                  </label>
+                  <input
+                    type="number"
+                    value={deptInitialBillingYear}
+                    onChange={(e) =>
+                      setDeptInitialBillingYear(Number(e.target.value))
+                    }
+                    required
+                    min={2000}
+                    max={2100}
+                    className={inputCls}
                   />
                 </div>
               </div>
@@ -1398,7 +1480,8 @@ export default function PropertyDetail() {
                   <option value="">Seleccionar contrato...</option>
                   {contracts.map((c) => (
                     <option key={c.id} value={c.id}>
-                      #{c.id} - {c.tenant?.name} ({c.department?.name})
+                      {c.tenant?.name} ({c.department?.name}) — #
+                      {c.id.slice(0, 8).toUpperCase()}
                     </option>
                   ))}
                 </select>

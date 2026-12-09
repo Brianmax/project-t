@@ -70,18 +70,21 @@ export default function Sidebar() {
     cn(
       'group flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-150',
       isActive
-        ? 'bg-white/[0.14] text-white shadow-sm shadow-black/10 ring-1 ring-white/[0.08]'
-        : 'text-slate-400 hover:bg-white/[0.07] hover:text-slate-100 active:bg-white/[0.10]',
+        ? 'bg-primary-50 text-primary-700 ring-1 ring-primary-200/70 shadow-sm shadow-primary-500/5 dark:bg-primary-500/15 dark:text-primary-300 dark:ring-primary-400/25 dark:shadow-none'
+        : 'text-on-surface-medium hover:bg-surface-raised hover:text-on-surface dark:text-slate-300 dark:hover:bg-white/[0.07] dark:hover:text-white',
     );
+
+  const sidebarSurfaceCls =
+    'bg-surface border-r border-border text-on-surface dark:bg-sidebar dark:border-white/[0.08] dark:text-slate-100';
 
   const sidebarContent = (
     <>
-      <div className="flex items-center gap-3 px-4 h-16 border-b border-white/[0.06]">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center flex-shrink-0 shadow-lg shadow-primary-500/20">
+      <div className="flex items-center gap-3 px-4 h-16 border-b border-border-light dark:border-white/[0.07]">
+        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center flex-shrink-0 shadow-md shadow-primary-500/25">
           <Building2 size={18} className="text-white" />
         </div>
         {!collapsed && (
-          <span className="font-display text-[15px] font-bold tracking-tight truncate bg-gradient-to-r from-white to-slate-300 bg-clip-text text-transparent">
+          <span className="font-display text-[15px] font-bold tracking-tight truncate text-on-surface dark:text-white">
             PropManager
           </span>
         )}
@@ -106,7 +109,7 @@ export default function Sidebar() {
         {user?.role === 'admin' && (
           <>
             {!collapsed && (
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-600 px-3 pt-3 pb-1">
+              <p className="text-[10px] font-semibold uppercase tracking-widest text-on-surface-faint dark:text-slate-400 px-3 pt-4 pb-1">
                 Admin
               </p>
             )}
@@ -125,25 +128,26 @@ export default function Sidebar() {
         )}
       </nav>
 
-      <div className="border-t border-white/[0.06] px-2.5 py-2">
+      <div className="border-t border-border-light dark:border-white/[0.07] px-2.5 py-2 space-y-0.5">
         {user && !collapsed && (
-          <p className="text-[11px] text-slate-500 truncate px-3 pb-1">
+          <p className="text-[11px] text-on-surface-muted dark:text-slate-400 truncate px-3 pb-1">
             {user.email}
           </p>
         )}
         <button
           onClick={() => void handleLogout()}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-400 hover:bg-white/[0.07] hover:text-slate-100 active:bg-white/[0.10] transition-all duration-150"
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium text-on-surface-medium hover:bg-surface-raised hover:text-on-surface dark:text-slate-300 dark:hover:bg-white/[0.07] dark:hover:text-white transition-all duration-150"
         >
           <LogOut size={18} className="flex-shrink-0" />
           {!collapsed && <span>Cerrar sesión</span>}
         </button>
+        <ThemeToggle collapsed={collapsed} />
       </div>
 
-      <ThemeToggle collapsed={collapsed} />
       <button
         onClick={() => setCollapsed(!collapsed)}
-        className="hidden md:flex items-center justify-center h-11 border-t border-white/[0.06] text-slate-500 hover:text-slate-300 hover:bg-white/[0.04] transition-all duration-150"
+        className="hidden md:flex items-center justify-center h-11 border-t border-border-light dark:border-white/[0.07] text-on-surface-faint hover:text-on-surface hover:bg-surface-raised/70 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.05] transition-all duration-150"
+        aria-label={collapsed ? 'Expandir menú' : 'Contraer menú'}
       >
         {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
       </button>
@@ -162,7 +166,8 @@ export default function Sidebar() {
 
       <aside
         className={cn(
-          'bg-gradient-to-b from-sidebar to-slate-900 text-white flex flex-col transition-all duration-300 ease-in-out',
+          sidebarSurfaceCls,
+          'flex flex-col transition-all duration-300 ease-in-out',
           'hidden md:flex',
           collapsed ? 'w-[68px]' : 'w-64',
         )}
@@ -176,12 +181,15 @@ export default function Sidebar() {
           onClick={closeMobile}
         >
           <aside
-            className="bg-gradient-to-b from-sidebar to-slate-900 text-white flex flex-col w-72 h-full shadow-2xl animate-slide-in"
+            className={cn(
+              sidebarSurfaceCls,
+              'flex flex-col w-72 h-full shadow-2xl animate-slide-in',
+            )}
             onClick={(e) => e.stopPropagation()}
           >
             <button
               onClick={closeMobile}
-              className="flex items-center justify-center h-12 w-12 self-end text-slate-400 hover:text-white transition-colors"
+              className="flex items-center justify-center h-12 w-12 self-end text-on-surface-muted hover:text-on-surface dark:text-slate-400 dark:hover:text-white transition-colors"
               aria-label="Cerrar menú"
             >
               <X size={20} />

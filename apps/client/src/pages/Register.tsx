@@ -1,4 +1,4 @@
-import { useState, FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Building2, UserPlus, Clock } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -50,12 +50,12 @@ export default function Register() {
 
   if (registered) {
     return (
-      <div className="min-h-screen bg-surface flex items-center justify-center px-4">
+      <div className="min-h-screen bg-surface-alt flex items-center justify-center px-4">
         <div className="w-full max-w-sm">
           {header}
-          <div className="bg-surface-raised rounded-2xl border border-border p-6 shadow-sm text-center">
+          <div className="bg-surface rounded-2xl border border-border p-6 shadow-sm text-center">
             <div className="w-12 h-12 rounded-full bg-status-warning-bg border border-status-warning-border flex items-center justify-center mx-auto mb-4">
-              <Clock size={22} className="text-status-warning-fg" />
+              <Clock size={22} className="text-status-warning-text" />
             </div>
             <h2 className="text-lg font-semibold text-on-surface-strong mb-2">
               ¡Cuenta creada!
@@ -68,7 +68,7 @@ export default function Register() {
           <p className="text-center text-sm text-on-surface-muted mt-4">
             <Link
               to="/login"
-              className="text-primary-600 hover:text-primary-700 font-medium"
+              className="text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 font-medium"
             >
               Volver al inicio de sesión
             </Link>
@@ -79,11 +79,11 @@ export default function Register() {
   }
 
   return (
-    <div className="min-h-screen bg-surface flex items-center justify-center px-4">
+    <div className="min-h-screen bg-surface-alt flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
         {header}
 
-        <div className="bg-surface-raised rounded-2xl border border-border p-6 shadow-sm">
+        <div className="bg-surface rounded-2xl border border-border p-6 shadow-sm">
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
             <div>
               <label className={labelCls}>Correo electrónico</label>
@@ -135,7 +135,7 @@ export default function Register() {
           ¿Ya tienes cuenta?{' '}
           <Link
             to="/login"
-            className="text-primary-600 hover:text-primary-700 font-medium"
+            className="text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 font-medium"
           >
             Inicia sesión
           </Link>

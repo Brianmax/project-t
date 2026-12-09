@@ -12,6 +12,14 @@ const LEGACY_STATUSES = ['pending_review', 'approved', 'denied'];
  * In production we refuse to truncate; the operator must intervene.
  */
 export async function wipeLegacyReceiptStatuses(): Promise<void> {
+  if (
+    process.env.NODE_ENV === 'production' ||
+    process.env.VERCEL ||
+    process.env.DATABASE_URL
+  ) {
+    return;
+  }
+
   const ds = new DataSource({
     type: 'postgres',
     host: 'localhost',

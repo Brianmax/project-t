@@ -6,6 +6,7 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -25,8 +26,8 @@ export class DepartmentMeterController {
   }
 
   @Get()
-  findAll() {
-    return this.departmentMeterService.findAll();
+  findAll(@Query('departmentId') departmentId?: string) {
+    return this.departmentMeterService.findAll(departmentId);
   }
 
   @Get(':id')

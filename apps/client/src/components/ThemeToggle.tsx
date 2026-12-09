@@ -7,12 +7,16 @@ export default function ThemeToggle({ collapsed }: { collapsed?: boolean }) {
   return (
     <button
       onClick={toggle}
-      className="flex items-center justify-center gap-2 mx-2.5 px-3 py-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-all duration-150"
+      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium text-on-surface-medium hover:text-on-surface hover:bg-surface-raised dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/[0.07] transition-all duration-150"
       title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
     >
-      {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+      {theme === 'dark' ? (
+        <Sun size={18} className="flex-shrink-0 text-amber-400" />
+      ) : (
+        <Moon size={18} className="flex-shrink-0" />
+      )}
       {!collapsed && (
-        <span className="text-[13px] font-medium truncate">
+        <span className="truncate">
           {theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
         </span>
       )}

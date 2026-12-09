@@ -29,7 +29,7 @@ import { QueueModule } from '../queue/queue.module';
       inject: [SealModuleConfig],
     },
     SealSyncService,
-    SealSyncProcessor,
+    ...(process.env.REDIS_HOST ? [SealSyncProcessor] : []),
   ],
   exports: [SealClient, SealSyncService, SealModuleConfig],
 })

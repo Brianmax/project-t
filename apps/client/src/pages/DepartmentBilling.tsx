@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   DoorOpen,
@@ -11,6 +11,14 @@ import {
   Ban,
   Wallet,
   FileDown,
+  ChevronLeft,
+  ChevronRight,
+  Zap,
+  Droplets,
+  Home,
+  Eye,
+  RefreshCw,
+  User,
 } from 'lucide-react';
 import { apiFetch, apiPost } from '../lib/api';
 import { PageSkeleton } from '../components/Skeleton';
@@ -164,10 +172,25 @@ interface LedgerSnapshot {
 export default function DepartmentBilling() {
   const { id } = useParams<{ id: string }>();
   const departmentId = id!;
+  const [searchParams] = useSearchParams();
 
   const now = new Date();
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [year, setYear] = useState(now.getFullYear());
+  const initialMonthParam = Number(searchParams.get('month'));
+  const initialYearParam = Number(searchParams.get('year'));
+  const [month, setMonth] = useState(
+    Number.isInteger(initialMonthParam) &&
+      initialMonthParam >= 1 &&
+      initialMonthParam <= 12
+      ? initialMonthParam
+      : now.getMonth() + 1,
+  );
+  const [year, setYear] = useState(
+    Number.isInteger(initialYearParam) &&
+      initialYearParam >= 2000 &&
+      initialYearParam <= 2100
+      ? initialYearParam
+      : now.getFullYear(),
+  );
 
   const [department, setDepartment] = useState<Department | null>(null);
   const [contract, setContract] = useState<Contract | null>(null);
@@ -287,15 +310,13 @@ export default function DepartmentBilling() {
       setBaselineMonth(earliestBilling ?? null);
 
       const today = new Date().toISOString().slice(0, 10);
+      const activeContracts = contracts
+        .filter((c) => c.status === 'active' && c.tenant)
+        .sort((a, b) => b.startDate.localeCompare(a.startDate));
       const activeContract =
-        contracts
-          .filter(
-            (c) =>
-              c.status === 'active' &&
-              c.endDate.slice(0, 10) >= today &&
-              c.tenant,
-          )
-          .sort((a, b) => b.startDate.localeCompare(a.startDate))[0] ?? null;
+        activeContracts.find((c) => c.endDate.slice(0, 10) >= today) ??
+        activeContracts[0] ??
+        null;
       setContract(activeContract);
 
       const periodParams = buildBillingParams(activeContract);
@@ -871,29 +892,87 @@ export default function DepartmentBilling() {
     );
   }
 
+  const goToPrevMonth = () => {
+    if (month === 1) {
+      setMonth(12);
+      setYear((y) => y - 1);
+    } else {
+      setMonth((m) => m - 1);
+    }
+  };
+
+  const goToNextMonth = () => {
+    if (month === 12) {
+      setMonth(1);
+      setYear((y) => y + 1);
+    } else {
+      setMonth((m) => m + 1);
+    }
+  };
+
   return (
     <div className="animate-fade-in max-w-3xl mx-auto">
-      <div className="flex items-center gap-4 mb-6">
-        <Link
-          to={`/departments/${departmentId}`}
-          className="w-10 h-10 rounded-xl bg-surface-raised flex items-center justify-center text-on-surface-medium hover:bg-surface-raised hover:text-on-surface-strong transition-all duration-150 flex-shrink-0"
-        >
-          <ArrowLeft size={20} />
-        </Link>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold text-on-surface tracking-tight truncate">
-            Facturacion — {department.name}
-          </h1>
-          {department.property && (
-            <p className="text-[13px] text-on-surface-muted mt-0.5">
-              {department.property.name}
-            </p>
-          )}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-4 mb-6">
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          <Link
+            to={`/departments/${departmentId}`}
+            className="w-10 h-10 rounded-xl bg-surface-raised border border-border flex items-center justify-center text-on-surface-medium hover:text-on-surface transition-all duration-150 flex-shrink-0"
+            title="Volver al departamento"
+          >
+            <ArrowLeft size={19} />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-2xl font-bold text-on-surface tracking-tight truncate">
+              Facturación — {department.name}
+            </h1>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] text-on-surface-muted mt-0.5">
+              {department.property && (
+                <Link
+                  to={`/properties/${department.property.id}`}
+                  className="hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+                >
+                  {department.property.name}
+                </Link>
+              )}
+              {contract?.tenant && (
+                <>
+                  {department.property && (
+                    <span className="text-on-surface-ghost">·</span>
+                  )}
+                  <Link
+                    to={`/tenants/${contract.tenant.id}`}
+                    className="inline-flex items-center gap-1 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+                  >
+                    <User size={12} />
+                    {contract.tenant.name}
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
         </div>
+        {ledger && (
+          <div className="flex items-center gap-2 self-start sm:self-auto flex-shrink-0">
+            <div className="px-3.5 py-2 rounded-xl bg-surface border border-border text-right">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-on-surface-muted leading-none">
+                Saldo contrato
+              </p>
+              <p
+                className={`text-sm font-bold tabular-nums mt-1 leading-none ${
+                  ledger.balance >= 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                S/ {ledger.balance.toFixed(2)}
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
       {isTerminated && (
-        <div className="mb-6 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200/60 dark:border-red-700/40 text-red-700 dark:text-red-300 text-sm flex items-center gap-2">
+        <div className="mb-5 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200/60 dark:border-red-700/40 text-red-700 dark:text-red-300 text-sm flex items-center gap-2">
           <Ban size={16} />
           <span className="font-semibold">Contrato terminado.</span>
           <span className="text-red-600 dark:text-red-400">
@@ -902,43 +981,95 @@ export default function DepartmentBilling() {
         </div>
       )}
 
-      <div className="flex items-center gap-3 mb-6">
-        <select
-          value={month}
-          onChange={(e) => setMonth(Number(e.target.value))}
-          className={inputCls + ' max-w-[180px]'}
-        >
-          {months.map((m, i) => (
-            <option key={i} value={i + 1}>
-              {m}
-            </option>
-          ))}
-        </select>
-        <input
-          type="number"
-          value={year}
-          onChange={(e) => setYear(Number(e.target.value))}
-          className={inputCls + ' max-w-[100px]'}
-        />
-      </div>
+      {!isTerminated &&
+        contract &&
+        contract.endDate.slice(0, 10) < new Date().toISOString().slice(0, 10) && (
+          <div className="mb-5 px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-700/40 text-amber-800 dark:text-amber-300 text-sm flex items-center gap-2">
+            <AlertTriangle size={16} className="flex-shrink-0" />
+            <span>
+              <span className="font-semibold">Contrato vencido</span> (fin:{' '}
+              {formatDate(contract.endDate)}). Puedes seguir facturando, renovar
+              las fechas en Contratos o registrar la terminación abajo.
+            </span>
+          </div>
+        )}
 
-      {contract && !showDeparture && !isTerminated && (
-        <button
-          onClick={() => {
-            setShowDeparture(true);
-            if (lastReadingDate) {
-              const d = new Date(lastReadingDate + 'T12:00:00');
-              if (d.getFullYear() === year && d.getMonth() + 1 === month) {
-                setDepartureDay(String(d.getDate()));
-              }
-            }
-          }}
-          className="flex items-center gap-2 text-[13px] font-medium text-on-surface-medium hover:text-on-surface transition-colors mb-6"
-        >
-          <DoorOpen size={15} />
-          Indicar salida anticipada
-        </button>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div className="inline-flex items-center gap-1.5 bg-surface border border-border rounded-xl p-1">
+          <button
+            type="button"
+            onClick={goToPrevMonth}
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-on-surface-muted hover:text-on-surface hover:bg-surface-raised transition-colors"
+            title="Mes anterior"
+            aria-label="Mes anterior"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <select
+            value={month}
+            onChange={(e) => setMonth(Number(e.target.value))}
+            className="bg-transparent px-2 py-1 text-sm font-semibold text-on-surface outline-none"
+            aria-label="Mes"
+          >
+            {months.map((m, i) => (
+              <option
+                key={i}
+                value={i + 1}
+                className="bg-surface text-on-surface"
+              >
+                {m}
+              </option>
+            ))}
+          </select>
+          <input
+            type="number"
+            value={year}
+            onChange={(e) => setYear(Number(e.target.value))}
+            className="w-16 bg-transparent px-1.5 py-1 text-sm font-semibold text-on-surface text-center outline-none tabular-nums"
+            aria-label="Año"
+          />
+          <button
+            type="button"
+            onClick={goToNextMonth}
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-on-surface-muted hover:text-on-surface hover:bg-surface-raised transition-colors"
+            title="Mes siguiente"
+            aria-label="Mes siguiente"
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {contract && !showDeparture && !isTerminated && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowDeparture(true);
+                if (lastReadingDate) {
+                  const d = new Date(lastReadingDate + 'T12:00:00');
+                  if (d.getFullYear() === year && d.getMonth() + 1 === month) {
+                    setDepartureDay(String(d.getDate()));
+                  }
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl bg-surface border border-border text-on-surface-medium hover:text-on-surface hover:bg-surface-raised transition-all duration-150"
+            >
+              <DoorOpen size={14} />
+              Salida anticipada
+            </button>
+          )}
+          {contract && (
+            <button
+              type="button"
+              onClick={() => setReportModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl bg-surface border border-border text-on-surface-medium hover:text-on-surface hover:bg-surface-raised transition-all duration-150"
+            >
+              <FileDown size={14} />
+              Reporte de pagos
+            </button>
+          )}
+        </div>
+      </div>
 
       {contract && showDeparture && (
         <div className="bg-surface rounded-2xl border border-border p-5 shadow-sm mb-6 space-y-4">
@@ -1278,61 +1409,86 @@ export default function DepartmentBilling() {
         )}
 
       {contract && (
-        <div className="bg-surface rounded-2xl border border-border p-5 shadow-sm mb-6">
-          <h2 className="text-lg font-semibold text-on-surface-strong mb-4">
-            Resumen de Facturacion
-          </h2>
+        <div className="bg-surface rounded-2xl border border-border p-5 shadow-sm mb-5">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <h2 className="text-base font-semibold text-on-surface-strong">
+              Resumen de Facturación · {months[month - 1]} {year}
+            </h2>
+            {receipt ? (
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${receiptStatusClass[receipt.status]}`}
+              >
+                {receiptStatusLabel[receipt.status]}
+              </span>
+            ) : (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-surface-raised text-on-surface-muted ring-1 ring-border">
+                Sin emitir
+              </span>
+            )}
+          </div>
 
-          <div className="space-y-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-on-surface-medium">Alquiler</span>
-              <span className="font-medium text-on-surface">
+          <div className="divide-y divide-border-light">
+            <div className="flex items-center justify-between py-2.5 text-sm">
+              <span className="inline-flex items-center gap-2 text-on-surface-medium">
+                <Home size={14} className="text-on-surface-faint" />
+                Alquiler{showDeparture && departureDay ? ' (prorrateado)' : ''}
+              </span>
+              <span className="font-medium text-on-surface tabular-nums">
                 S/ {rentAmount.toFixed(2)}
               </span>
             </div>
 
-            <div className="flex justify-between text-sm">
-              <span className="text-on-surface-medium">
-                Luz {lightUnits !== null ? `(${lightUnits} u)` : ''}
-                {lightReadingPair && (
-                  <span className="text-xs text-on-surface-muted ml-1.5">
-                    [{lightReadingPair}]
-                  </span>
-                )}
+            <div className="flex items-center justify-between py-2.5 text-sm">
+              <span className="inline-flex items-center gap-2 text-on-surface-medium">
+                <Zap size={14} className="text-amber-500" />
+                <span>
+                  Luz {lightUnits !== null ? `(${lightUnits} u)` : ''}
+                  {lightReadingPair && (
+                    <span className="text-xs text-on-surface-muted ml-1.5 font-mono">
+                      [{lightReadingPair}]
+                    </span>
+                  )}
+                </span>
               </span>
               {lightHasReadings ? (
-                <span className="font-medium text-on-surface">
+                <span className="font-medium text-on-surface tabular-nums">
                   S/ {lightCost.toFixed(2)}
                 </span>
               ) : (
-                <span className="text-amber-600 dark:text-amber-400 font-medium">
+                <span className="text-amber-600 dark:text-amber-400 text-xs font-medium">
                   Pendiente
                 </span>
               )}
             </div>
 
-            <div className="flex justify-between text-sm">
-              <span className="text-on-surface-medium">
-                Agua {waterUnits !== null ? `(${waterUnits} u)` : ''}
-                {waterReadingPair && (
-                  <span className="text-xs text-on-surface-muted ml-1.5">
-                    [{waterReadingPair}]
-                  </span>
-                )}
+            <div className="flex items-center justify-between py-2.5 text-sm">
+              <span className="inline-flex items-center gap-2 text-on-surface-medium">
+                <Droplets size={14} className="text-blue-500" />
+                <span>
+                  Agua {waterUnits !== null ? `(${waterUnits} u)` : ''}
+                  {waterReadingPair && (
+                    <span className="text-xs text-on-surface-muted ml-1.5 font-mono">
+                      [{waterReadingPair}]
+                    </span>
+                  )}
+                </span>
               </span>
               {waterHasReadings ? (
-                <span className="font-medium text-on-surface">
+                <span className="font-medium text-on-surface tabular-nums">
                   S/ {waterCost.toFixed(2)}
                 </span>
               ) : (
-                <span className="text-amber-600 dark:text-amber-400 font-medium">
+                <span className="text-amber-600 dark:text-amber-400 text-xs font-medium">
                   Pendiente
                 </span>
               )}
             </div>
 
             {extraCharges.map((ec) => (
-              <div key={ec.id} className="flex justify-between text-sm">
+              <div
+                key={ec.id}
+                className="flex items-center justify-between py-2.5 text-sm"
+              >
                 <span className="text-on-surface-medium flex items-center gap-1.5">
                   Otros: {ec.description}
                   {ec.type === 'late_fee' && (
@@ -1342,14 +1498,14 @@ export default function DepartmentBilling() {
                   )}
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className="font-medium text-on-surface">
+                  <span className="font-medium text-on-surface tabular-nums">
                     S/ {Number(ec.amount).toFixed(2)}
                   </span>
                   {ec.type !== 'late_fee' && (
                     <button
                       onClick={() => handleDeleteCharge(ec.id)}
                       className="text-red-400 hover:text-red-600 dark:hover:text-red-400 transition-colors"
-                      title="Eliminar"
+                      title="Eliminar cargo"
                     >
                       <Trash2 size={14} />
                     </button>
@@ -1359,7 +1515,7 @@ export default function DepartmentBilling() {
             ))}
 
             {carryForwardDetails && carryForwardDetails.length > 0 && (
-              <div className="border-t border-border pt-2 mt-2 space-y-1">
+              <div className="py-2.5 space-y-1.5">
                 {carryForwardDetails.map((cf, i) => (
                   <div
                     key={`${cf.period}-${i}`}
@@ -1368,24 +1524,28 @@ export default function DepartmentBilling() {
                     <span className="text-amber-600 dark:text-amber-400">
                       Saldo pendiente de {cf.period}
                     </span>
-                    <span className="font-medium text-amber-600 dark:text-amber-400">
+                    <span className="font-medium text-amber-600 dark:text-amber-400 tabular-nums">
                       S/ {Number(cf.balance).toFixed(2)}
                     </span>
                   </div>
                 ))}
                 <div className="flex justify-between text-xs text-on-surface-muted pt-0.5">
                   <span>Subtotal mes</span>
-                  <span>S/ {currentMonthTotal.toFixed(2)}</span>
+                  <span className="tabular-nums">
+                    S/ {currentMonthTotal.toFixed(2)}
+                  </span>
                 </div>
               </div>
             )}
 
-            <div className="border-t border-border pt-2 mt-2">
-              <div className="flex justify-between text-sm font-bold">
-                <span className="text-on-surface">
+            <div className="pt-3 mt-1">
+              <div className="flex items-baseline justify-between">
+                <span className="text-sm font-bold text-on-surface">
                   {carryForwardBalance > 0 ? 'Total a pagar' : 'Total'}
                 </span>
-                <span className="text-on-surface">S/ {total.toFixed(2)}</span>
+                <span className="text-lg font-bold text-on-surface tabular-nums">
+                  S/ {total.toFixed(2)}
+                </span>
               </div>
             </div>
           </div>
@@ -1393,20 +1553,20 @@ export default function DepartmentBilling() {
       )}
 
       {contract && !isTerminated && (
-        <div className="bg-surface rounded-2xl border border-border p-5 shadow-sm mb-6">
+        <div className="bg-surface rounded-2xl border border-border p-5 shadow-sm mb-5">
           <h3 className="text-sm font-semibold text-on-surface-strong mb-3 flex items-center gap-2">
-            <Plus size={16} className="text-primary-600" />
+            <Plus size={16} className="text-primary-600 dark:text-primary-400" />
             {showDeparture
               ? 'Agregar Cargo Extra o Reparación'
               : 'Agregar Cargo Extra'}
           </h3>
           <form
             onSubmit={handleAddCharge}
-            className="flex flex-col sm:flex-row sm:items-end gap-3"
+            className="grid grid-cols-1 sm:grid-cols-[1fr_140px_auto] gap-3 items-end"
           >
-            <div className="flex-1">
-              <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
-                Descripcion
+            <div className="min-w-0">
+              <label className="block text-xs font-medium text-on-surface-muted mb-1.5">
+                Descripción
               </label>
               <input
                 type="text"
@@ -1414,90 +1574,147 @@ export default function DepartmentBilling() {
                 onChange={(e) => setChargeDesc(e.target.value)}
                 placeholder={
                   showDeparture
-                    ? 'TV Cable, Limpieza, Reparación de lavabo, Pintura, etc.'
-                    : 'TV Cable, Limpieza, etc.'
+                    ? 'TV Cable, Limpieza, Reparación, Pintura...'
+                    : 'TV Cable, Estacionamiento, Limpieza...'
                 }
                 required
                 className={inputCls}
               />
             </div>
-            <div className="w-full sm:w-32">
-              <label className="block text-[13px] font-medium text-on-surface-medium mb-1.5">
+            <div>
+              <label className="block text-xs font-medium text-on-surface-muted mb-1.5">
                 Monto (S/)
               </label>
               <input
                 type="number"
                 step="0.01"
+                min="0.01"
                 value={chargeAmount}
                 onChange={(e) => setChargeAmount(e.target.value)}
                 placeholder="50.00"
                 required
-                className={inputCls}
+                className={`${inputCls} tabular-nums`}
               />
             </div>
-            <button type="submit" disabled={submitting} className={btnCls}>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-5 py-2.5 bg-primary-600 hover:bg-primary-700 active:bg-primary-800 disabled:bg-surface-raised disabled:text-on-surface-faint text-white text-sm font-semibold rounded-xl shadow-sm shadow-primary-600/20 transition-all duration-150 whitespace-nowrap cursor-pointer"
+            >
               {submitting ? 'Guardando...' : 'Agregar'}
             </button>
           </form>
         </div>
       )}
 
-      {contract && receipt && (
-        <div className="mb-4 px-4 py-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200/60 dark:border-blue-700/40 text-blue-700 dark:text-blue-300 text-sm flex items-center gap-2">
-          <FileText size={16} />
-          <div>
-            <span className="font-semibold">
-              Recibo existente para {months[month - 1]} {year}
-            </span>
-            <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5">
-              Estado: {receiptStatusLabel[receipt.status]} • Total: S/{' '}
-              {(
-                Number(receipt.totalDue) +
-                Number(receipt.carryForwardBalance ?? 0)
-              ).toFixed(2)}
-              {Number(receipt.carryForwardBalance ?? 0) > 0 && (
-                <span className="ml-1 text-amber-600 dark:text-amber-400">
-                  (incl. S/ {Number(receipt.carryForwardBalance).toFixed(2)} de
-                  meses anteriores)
-                </span>
-              )}
-            </p>
-          </div>
-        </div>
-      )}
-
       {contract && !isTerminated && (
-        <div className="flex gap-2">
-          <button
-            onClick={handleGenerateReceipt}
-            disabled={
-              receiptLoading ||
-              receipt?.status === 'paid' ||
-              missingMeterTypes.length > 0
-            }
-            title={
-              receipt?.status === 'paid'
-                ? 'Recibo pagado — no se puede regenerar'
-                : missingMeterTypes.length > 0
-                  ? 'Registra las lecturas pendientes antes de generar el recibo'
-                  : undefined
-            }
-            className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:bg-surface-raised disabled:text-on-surface-faint text-white text-sm font-medium rounded-xl shadow-sm shadow-blue-600/20 transition-all duration-150 flex items-center justify-center gap-2"
-          >
-            <FileText size={16} />
-            {receiptLoading
-              ? 'Generando...'
-              : receipt
-                ? 'Regenerar Recibo'
-                : 'Generar Recibo'}
-          </button>
-          <button
-            onClick={() => setReportModalOpen(true)}
-            title="Generar reporte de pagos"
-            className="py-3 px-3 border border-border text-on-surface-medium hover:bg-surface-alt text-sm font-medium rounded-xl transition-all duration-150 flex items-center justify-center gap-2"
-          >
-            <FileDown size={16} />
-          </button>
+        <div className="bg-surface rounded-2xl border border-border p-5 shadow-sm">
+          {receipt ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-primary-50 dark:bg-primary-950/50 ring-1 ring-primary-200/60 dark:ring-primary-700/40 flex items-center justify-center flex-shrink-0">
+                  <FileText
+                    size={18}
+                    className="text-primary-600 dark:text-primary-400"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-semibold text-on-surface">
+                      Recibo — {months[month - 1]} {year}
+                    </span>
+                    <span
+                      className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${receiptStatusClass[receipt.status]}`}
+                    >
+                      {receiptStatusLabel[receipt.status]}
+                    </span>
+                  </div>
+                  <p className="text-xs text-on-surface-muted mt-0.5 tabular-nums">
+                    Total: S/{' '}
+                    {(
+                      Number(receipt.totalDue) +
+                      Number(receipt.carryForwardBalance ?? 0)
+                    ).toFixed(2)}
+                    {Number(receipt.carryForwardBalance ?? 0) > 0 && (
+                      <span className="ml-1 text-amber-600 dark:text-amber-400">
+                        (incl. S/ {Number(receipt.carryForwardBalance).toFixed(2)}{' '}
+                        de meses anteriores)
+                      </span>
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setReceiptModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-surface-raised hover:bg-surface-alt text-on-surface border border-border transition-all duration-150 cursor-pointer"
+                >
+                  <Eye size={14} />
+                  Ver recibo
+                </button>
+                {receipt.status !== 'paid' && (
+                  <button
+                    type="button"
+                    onClick={openPaymentModal}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/20 transition-all duration-150 cursor-pointer"
+                  >
+                    <Wallet size={14} />
+                    Registrar pago
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleGenerateReceipt}
+                  disabled={
+                    receiptLoading ||
+                    receipt.status === 'paid' ||
+                    missingMeterTypes.length > 0
+                  }
+                  title={
+                    receipt.status === 'paid'
+                      ? 'Recibo pagado — no se puede regenerar'
+                      : missingMeterTypes.length > 0
+                        ? 'Registra las lecturas pendientes antes de regenerar el recibo'
+                        : 'Recalcular recibo con los datos actuales'
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-primary-600 hover:bg-primary-700 disabled:bg-surface-raised disabled:text-on-surface-faint disabled:cursor-not-allowed text-white shadow-sm shadow-primary-600/20 transition-all duration-150 cursor-pointer"
+                >
+                  <RefreshCw
+                    size={13}
+                    className={receiptLoading ? 'animate-spin' : ''}
+                  />
+                  {receiptLoading ? 'Generando...' : 'Regenerar'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-on-surface">
+                  Emitir recibo de {months[month - 1]} {year}
+                </p>
+                <p className="text-xs text-on-surface-muted mt-0.5">
+                  Aún no existe un recibo generado para este periodo.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleGenerateReceipt}
+                disabled={receiptLoading || missingMeterTypes.length > 0}
+                title={
+                  missingMeterTypes.length > 0
+                    ? 'Registra las lecturas pendientes antes de generar el recibo'
+                    : undefined
+                }
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-primary-600 hover:bg-primary-700 active:bg-primary-800 disabled:bg-surface-raised disabled:text-on-surface-faint disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl shadow-sm shadow-primary-600/20 transition-all duration-150 cursor-pointer"
+              >
+                <FileText size={16} />
+                {receiptLoading ? 'Generando...' : 'Generar Recibo'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

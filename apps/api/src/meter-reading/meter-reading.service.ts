@@ -74,8 +74,24 @@ export class MeterReadingService {
     return saved;
   }
 
-  async findAll(): Promise<MeterReading[]> {
-    return this.meterReadingRepository.find({ relations: ['departmentMeter'] });
+  async findAll(
+    departmentId?: string,
+    departmentMeterId?: string,
+  ): Promise<MeterReading[]> {
+    const qb = this.meterReadingRepository
+      .createQueryBuilder('mr')
+      .leftJoinAndSelect('mr.departmentMeter', 'dm');
+
+    if (departmentId) {
+      qb.andWhere('dm.departmentId = :departmentId', { departmentId });
+    }
+    if (departmentMeterId) {
+      qb.andWhere('mr.departmentMeterId = :departmentMeterId', {
+        departmentMeterId,
+      });
+    }
+
+    return qb.orderBy('mr.date', 'DESC').getMany();
   }
 
   async findOne(id: string): Promise<MeterReading> {

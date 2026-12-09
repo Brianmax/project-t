@@ -245,20 +245,24 @@ export class ConsumptionService {
   }
 
   async calculateCurrentConsumption(departmentId: string) {
-    // Find the department to get its propertyId
-    const deptMeter = await this.departmentMeterRepository.findOne({
+    const meters = await this.departmentMeterRepository.find({
       where: { departmentId },
       relations: ['department'],
     });
 
-    // Get the property for rates — find from any meter's department, or query directly
-    const department = deptMeter?.department;
-    let property: Property | null = null;
-    if (department) {
-      property = await this.propertyRepository.findOne({
-        where: { id: department.propertyId },
-      });
+    const meterByType = new Map<MeterType, DepartmentMeter>();
+    for (const meter of meters) {
+      if (!meterByType.has(meter.meterType)) {
+        meterByType.set(meter.meterType, meter);
+      }
     }
+
+    const department = meters[0]?.department;
+    const property: Property | null = department?.propertyId
+      ? await this.propertyRepository.findOne({
+          where: { id: department.propertyId },
+        })
+      : null;
 
     const result: Record<
       string,
@@ -271,9 +275,7 @@ export class ConsumptionService {
     > = {};
 
     for (const meterType of [MeterType.LIGHT, MeterType.WATER]) {
-      const meter = await this.departmentMeterRepository.findOne({
-        where: { departmentId, meterType },
-      });
+      const meter = meterByType.get(meterType);
 
       if (!meter) {
         result[meterType] = {

@@ -34,6 +34,7 @@ interface Contract {
   endDate: string;
   rentAmount: number;
   guaranteeDeposit: number;
+  status?: 'active' | 'terminated';
   tenant?: {
     id: string;
     name: string;
@@ -120,9 +121,9 @@ export default function TenantDashboard() {
         );
         setPendingReceipts(tenantReceipts);
 
-        const active = tenantContracts.find(
-          (c) => new Date(c.endDate) >= new Date(),
-        );
+        const active =
+          tenantContracts.find((c) => c.status === 'active') ??
+          tenantContracts.find((c) => new Date(c.endDate) >= new Date());
         if (active) {
           const [p, l] = await Promise.all([
             apiFetch<Payment[]>(`/payments?contractId=${active.id}`),
@@ -160,10 +161,13 @@ export default function TenantDashboard() {
     );
   }
 
-  const activeContract = contracts.find(
-    (c) => new Date(c.endDate) >= new Date(),
-  );
+  const activeContract =
+    contracts.find((c) => c.status === 'active') ??
+    contracts.find((c) => new Date(c.endDate) >= new Date());
   const pastContracts = contracts.filter((c) => c !== activeContract);
+  const departmentIdByContractId = new Map(
+    contracts.map((c) => [c.id, c.department?.id]),
+  );
 
   return (
     <div className="animate-fade-in max-w-5xl mx-auto">
@@ -353,25 +357,27 @@ export default function TenantDashboard() {
                         </div>
                       </div>
 
-                      <Link
-                        to={`/departments/${receipt.contractId}/billing`}
-                        className="inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 transition-colors"
-                      >
-                        Ver detalles y pagar
-                        <svg
-                          className="w-4 h-4"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
+                      {departmentIdByContractId.get(receipt.contractId) && (
+                        <Link
+                          to={`/departments/${departmentIdByContractId.get(receipt.contractId)}/billing?month=${receipt.month}&year=${receipt.year}`}
+                          className="inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 transition-colors"
                         >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M9 5l7 7-7 7"
-                          />
-                        </svg>
-                      </Link>
+                          Ver detalles y pagar
+                          <svg
+                            className="w-4 h-4"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M9 5l7 7-7 7"
+                            />
+                          </svg>
+                        </Link>
+                      )}
                     </div>
                   ))}
                 </div>

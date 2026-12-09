@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AuthProvider } from './contexts/AuthContext';
+import { useTheme } from './hooks/useTheme';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminRoute from './components/AdminRoute';
 import Layout from './components/Layout';
@@ -23,10 +24,13 @@ import DepartmentDashboard from './pages/DepartmentDashboard';
 import DepartmentBilling from './pages/DepartmentBilling';
 
 export default function App() {
+  const { theme } = useTheme();
+
   return (
     <BrowserRouter>
       <AuthProvider>
         <Toaster
+          theme={theme}
           position="top-right"
           richColors
           closeButton

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   /* Typography */
   --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
@@ -15,7 +17,8 @@
   --color-primary-700: #4338ca;
   --color-primary-800: #3730a3;
   --color-primary-900: #312e81;
-  --color-sidebar: #0f172a;
+  --color-primary-950: #1e1b4b;
+  --color-sidebar: #0d1322;
   --color-sidebar-hover: #1e293b;
   --color-sidebar-active: #1e3a5f;
 
@@ -27,7 +30,7 @@
   /* Semantic border tokens */
   --color-border: #e2e8f0;
   --color-border-light: #f1f5f9;
-  --color-border-ring: #f1f5f9;
+  --color-border-ring: #e2e8f0;
 
   /* Semantic text tokens */
   --color-on-surface: #0f172a;
@@ -38,7 +41,7 @@
   --color-on-surface-ghost: #cbd5e1;
 
   /* Shadow token */
-  --color-shadow: rgba(226, 232, 240, 0.5);
+  --color-shadow: rgba(15, 23, 42, 0.08);
 
   /* Status tokens */
   --color-status-danger-bg: #fef2f2;
@@ -52,38 +55,46 @@
   --color-status-success-border: rgba(187, 247, 208, 0.6);
 }
 
-.dark {
-  --color-surface: #1e293b;
-  --color-surface-alt: #0f172a;
-  --color-surface-raised: #334155;
+:root {
+  color-scheme: light;
+}
 
-  --color-border: #334155;
-  --color-border-light: #1e293b;
-  --color-border-ring: #475569;
+.dark {
+  color-scheme: dark;
+
+  --color-surface: #131c2e;
+  --color-surface-alt: #090e1a;
+  --color-surface-raised: #1e293b;
+
+  --color-border: #243247;
+  --color-border-light: #1c273b;
+  --color-border-ring: #334155;
 
   --color-on-surface: #f1f5f9;
-  --color-on-surface-strong: #f8fafc;
+  --color-on-surface-strong: #ffffff;
   --color-on-surface-medium: #cbd5e1;
   --color-on-surface-muted: #94a3b8;
   --color-on-surface-faint: #64748b;
   --color-on-surface-ghost: #475569;
 
-  --color-shadow: rgba(0, 0, 0, 0.2);
+  --color-shadow: rgba(0, 0, 0, 0.45);
 
   --color-status-danger-bg: rgba(127, 29, 29, 0.3);
   --color-status-danger-text: #fca5a5;
-  --color-status-danger-border: rgba(153, 27, 27, 0.4);
+  --color-status-danger-border: rgba(153, 27, 27, 0.45);
   --color-status-warning-bg: rgba(120, 53, 15, 0.3);
   --color-status-warning-text: #fcd34d;
-  --color-status-warning-border: rgba(146, 64, 14, 0.4);
+  --color-status-warning-border: rgba(146, 64, 14, 0.45);
   --color-status-success-bg: rgba(20, 83, 45, 0.3);
   --color-status-success-text: #86efac;
-  --color-status-success-border: rgba(22, 101, 52, 0.4);
+  --color-status-success-border: rgba(22, 101, 52, 0.45);
 }
 
 @layer base {
   body {
     font-family: var(--font-sans);
+    background-color: var(--color-surface-alt);
+    color: var(--color-on-surface);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     transition: background-color 0.2s ease, color 0.2s ease;
@@ -207,20 +218,4 @@
   );
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
-}
-
-.animate-slide-in {
-  animation: slide-in 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.animate-slide-up {
-  animation: slide-up 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.animate-spin {
-  animation: spin 1s linear infinite;
-}
-
-.animate-pulse-subtle {
-  animation: pulse-subtle 2s ease-in-out infinite;
 }
